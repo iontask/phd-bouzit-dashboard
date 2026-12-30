@@ -1,32 +1,33 @@
-# Suivi de thèse — Crédit scoring explicable & apprentissage fédéré (TPME Maroc)
+# Espace privé de suivi doctoral — Agile Kanban & Pointage
 
-Tableau de bord web **minimaliste, responsive et sans dépendance externe**, généré automatiquement depuis le classeur Excel de suivi doctoral via **GitHub Actions** et hébergé sur **GitHub Pages**.
+Application web **minimaliste, responsive et privée**, hébergée sur **GitHub Pages** via **GitHub Actions**, avec synchronisation temps réel sur **Cloud Firestore** et **authentification Google SSO exclusive** pour l'encadrant et la doctorante.
 
-- **Tableau de bord en ligne** : https://iontask.github.io/phd-bouzit-dashboard/
-- **Synthèse texte auto-générée** : [STATUS.md](STATUS.md)
-- **Source unique de vérité** : [`data/Ph.d_Bouzit_CreditScoringTPME.xlsx`](data/Ph.d_Bouzit_CreditScoringTPME.xlsx)
+- **Application en ligne** : https://iontask.github.io/phd-bouzit-dashboard/
+- **Guide d'activation Firebase (5 min)** : [FIREBASE_SETUP.md](FIREBASE_SETUP.md)
+- **Règles de sécurité serveur** : [firebase/firestore.rules](firebase/firestore.rules)
 
-## Mettre à jour le tableau de bord (3 étapes)
+## Fonctionnalités
 
-1. Modifiez le classeur [`data/Ph.d_Bouzit_CreditScoringTPME.xlsx`](data/Ph.d_Bouzit_CreditScoringTPME.xlsx) (statuts, `%`, dates révisées, soumissions, réunions, risques).
-2. Poussez la nouvelle version sur `main` (ou remplacez le fichier via **Add file → Upload files** sur GitHub).
-3. **GitHub Actions** valide le classeur (`validate_excel.py`), recalcule tous les KPI (`build_dashboard_data.py`) et redéploie le site automatiquement en ~30 secondes.
+- **Accès strictement privé** : lecture et écriture bloquées côté serveur via Cloud Firestore Security Rules (`email_verified == true` + liste blanche de 2 comptes Gmail).
+- **Tableau Kanban agile** : 5 colonnes (*À faire, En cours, En revue, Bloqué, Terminé*), filtrage par semestre/axe/recherche, glisser-déposer bureau et sélecteur rapide mobile.
+- **Tâches & sous-tâches** : tiroir latéral éditable avec gestion complète des sous-tâches, calcul automatique du `%` d'avancement, liens et fil de commentaires en temps réel.
+- **Pointage (heures & suivi)** : saisie rapide liée aux tâches, puces `+0,5 h / +1 h / +2 h / +4 h`, tableaux de bord hebdo/mensuel/axe/catégorie et historique filtrable.
+- **Vues consolidées** : KPI dynamiques, liste des livrables, pipeline publications & communications, portefeuille brevets (marge d'antériorité PI en direct), startups, matrice des risques 5×5 et journal des réunions.
+- **Aperçu démo local** : accessible via `?demo=1` avec des données **100 % fictives** stockées dans `localStorage`.
 
-Un déclenchement automatique **quotidien (07:00 UTC)** actualise également les compteurs de retards et d'échéances imminentes sans aucune action manuelle.
-
-## Corrections automatiques apportées par le pipeline
-
-- **KPI scindés par responsable** : sélecteur instantané *Global / Doctorante / Encadrant*.
-- **Réconciliation post-thèse (`E7`, M38)** : colonne *Post-thèse* dédiée pour aligner le tableau semestriel et le pipeline (`7` articles Doctorante, `7` Encadrant).
-- **Garde-fou PI (Loi 17-97 / R10)** : le validateur CI bloque le déploiement si un brevet a une date de dépôt prévue `>=` à la **date effective de soumission** (réelle si renseignée, sinon prévue) de l'article lié.
-- **Alertes d'hygiène** : remonte les filtres Excel actifs masquant des lignes, les incohérences Statut/`%`, et la ligne d'exemple fictive dans `Réunions`.
-
-## Développement local
+## Régénérer le fichier Seed local (jamais commité)
 
 ```bash
 pip install openpyxl
-python scripts/validate_excel.py
-python scripts/build_dashboard_data.py --as-of 2026-12-30
+python scripts/build_dashboard_data.py --excel "chemin/vers/classeur.xlsx"
 ```
 
-Ouvrez ensuite `site/index.html` directement dans un navigateur (repli automatique sur `site/data.js`).
+Le bundle généré dans `seed/phd_seed_initial.json` est ignoré par `.gitignore` et s'importe en 1 clic dans l'interface authentifiée via le bouton **Importer**.
+
+## Validation locale (confidentialité & syntaxe)
+
+```bash
+python scripts/validate_site.py
+```
+
+Vérifie l'absence de fichiers privés dans `site/` ou suivis par Git, l'absence de chaînes sensibles dans le code public, la présence des garde-fous dans `firebase/firestore.rules`, et exécute `node --check` sur tous les modules JS.

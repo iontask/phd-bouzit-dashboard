@@ -1,11 +1,8 @@
-name: Deploy PhD Dashboard
+name: Deploy Private PhD Dashboard
 
 on:
   push:
     branches: ["main"]
-  schedule:
-    # Daily refresh (07:00 UTC) so overdue & imminent countdowns stay current
-    - cron: "0 7 * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,14 +26,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: pip install --no-cache-dir openpyxl
+      - name: Set up Node.js (for JS syntax validation)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-      - name: Validate Excel tracking workbook
-        run: python scripts/validate_excel.py
-
-      - name: Build dashboard data (JSON + JS fallback + STATUS.md)
-        run: python scripts/build_dashboard_data.py
+      - name: Validate privacy, Firestore rules & frontend syntax
+        run: python scripts/validate_site.py
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

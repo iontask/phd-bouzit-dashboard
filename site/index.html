@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Tableau de bord minimaliste de suivi doctoral — Crédit scoring explicable et apprentissage fédéré pour les TPME marocaines." />
-  <title>Suivi de thèse · Crédit scoring &amp; FL (TPME Maroc)</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Espace privé de gestion agile et de suivi doctoral — accès exclusif encadrant et doctorante via Google SSO." />
+  <title>Espace privé de suivi doctoral</title>
   <link rel="stylesheet" href="styles.css" />
   <script>
     (function () {
@@ -18,40 +19,117 @@
   </script>
 </head>
 <body>
-  <div class="shell">
-    <!-- Top Header -->
+  <!-- PRIVATE GOOGLE SSO GATE -->
+  <div id="auth-gate" class="auth-gate">
+    <div class="auth-topbar">
+      <button id="btn-theme-auth" class="btn btn-icon" type="button" aria-label="Basculer thème clair/sombre" title="Clair / Sombre">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-lock" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </div>
+      <h1>Espace privé de suivi doctoral</h1>
+      <p class="auth-sub">Gestion agile (Kanban, sous-tâches, pointage) synchronisée en temps réel. Accès restreint exclusivement à l'encadrant et à la doctorante.</p>
+
+      <div id="auth-error" class="auth-alert error" hidden></div>
+
+      <button id="btn-google-signin" class="btn-google" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.1A12 12 0 0 0 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.3a7.17 7.17 0 0 1 0-4.6V6.6H1.27a12 12 0 0 0 0 10.8l4.01-3.1z"/>
+          <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.6l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75z"/>
+        </svg>
+        <span>Se connecter avec Google</span>
+      </button>
+
+      <div id="auth-setup-box" class="setup-box" hidden>
+        <div class="setup-head">Configuration Firebase requise (5 min)</div>
+        <ol class="setup-steps">
+          <li>Créer un projet gratuit sur <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a>.</li>
+          <li>Activer <strong>Authentication → Google</strong> et ajouter <code>iontask.github.io</code> aux domaines autorisés.</li>
+          <li>Créer <strong>Cloud Firestore</strong> et coller <code>firebase/firestore.rules</code>.</li>
+          <li>Renseigner <code>FIREBASE_CONFIG</code> dans <code>site/firebase-config.js</code> puis pousser sur <code>main</code>.</li>
+        </ol>
+        <p class="setup-note">Guide détaillé dans <code>FIREBASE_SETUP.md</code>.</p>
+        <button id="btn-open-demo" class="btn btn-primary w-full" type="button">Ouvrir l'aperçu démo (données fictives)</button>
+      </div>
+
+      <div class="auth-foot">
+        <span>Vérification serveur via Cloud Firestore Security Rules</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- AUTHENTICATED WORKSPACE -->
+  <div id="app-shell" class="shell" hidden>
+    <!-- Demo Banner -->
+    <div id="demo-banner" class="demo-banner" hidden>
+      <div class="demo-banner-left">
+        <span class="badge warn">DÉMO LOCALE</span>
+        <span>Données 100 % fictives enregistrées uniquement dans votre navigateur.</span>
+      </div>
+      <div class="demo-banner-actions">
+        <select id="demo-role-switch" class="input input-xs" aria-label="Changer le rôle simulé">
+          <option value="Encadrant">Rôle : Encadrant</option>
+          <option value="Doctorante">Rôle : Doctorante</option>
+        </select>
+        <button id="btn-demo-reset" class="btn btn-xs" type="button">Réinitialiser</button>
+        <button id="btn-demo-exit" class="btn btn-xs" type="button">Quitter</button>
+      </div>
+    </div>
+
+    <!-- Header -->
     <header class="topbar">
       <div class="brand">
         <div class="eyebrow">
-          <span class="dot-live" aria-hidden="true"></span>
-          <span>Doctorat · Crédit scoring explicable &amp; apprentissage fédéré (TPME Maroc)</span>
-        </div>
-        <h1 id="page-title">Tableau de bord de suivi de thèse</h1>
-        <div class="meta-line">
-          <span id="meta-ref">Date de référence : —</span>
+          <span id="sync-dot" class="dot-live" aria-hidden="true"></span>
+          <span id="sync-label">Synchronisation…</span>
           <span class="sep">·</span>
-          <span id="meta-sync">Synchronisation : —</span>
+          <span id="meta-ref">Aujourd'hui</span>
         </div>
+        <h1 id="page-title">Suivi doctoral</h1>
       </div>
 
       <div class="actions">
-        <a id="btn-edit-excel" class="btn btn-subtle" href="https://github.com/iontask/phd-bouzit-dashboard/blob/main/data/Ph.d_Bouzit_CreditScoringTPME.xlsx" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          <span>Excel</span>
-        </a>
-        <a id="btn-actions" class="btn btn-subtle" href="https://github.com/iontask/phd-bouzit-dashboard/actions" target="_blank" rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          <span>Actions</span>
-        </a>
-        <button id="btn-print" class="btn btn-subtle" type="button" title="Imprimer ou exporter en PDF">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          <span>Imprimer</span>
+        <div id="user-pill" class="user-pill" title="Compte connecté">
+          <span id="user-initials" class="user-avatar">—</span>
+          <span class="user-meta">
+            <strong id="user-role">—</strong>
+            <span id="user-email">—</span>
+          </span>
+        </div>
+
+        <input id="seed-file-input" type="file" accept=".json,application/json" hidden />
+        <button id="btn-import-seed" class="btn btn-subtle" type="button" title="Importer le fichier local phd_seed_initial.json">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Importer</span>
+        </button>
+        <button id="btn-export-json" class="btn btn-subtle" type="button" title="Exporter une sauvegarde JSON complète">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Exporter</span>
         </button>
         <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Basculer thème clair/sombre" title="Clair / Sombre">
-          <svg id="icon-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="btn-signout" class="btn btn-subtle" type="button" title="Déconnexion">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Sortir</span>
         </button>
       </div>
     </header>
+
+    <!-- Empty Workspace Onboarding Banner -->
+    <section id="empty-seed-banner" class="onboard-banner" hidden>
+      <div>
+        <strong>Base Firestore vide — prêt pour l'import initial</strong>
+        <p>Chargez votre fichier local <code>phd_seed_initial.json</code> (généré dans <code>seed/</code>) pour peupler les tâches, publications, communications, brevets, startups, risques et réunions en 1 clic.</p>
+      </div>
+      <button id="btn-onboard-import" class="btn btn-primary" type="button">Importer Seed JSON</button>
+    </section>
 
     <!-- Temporal Strip + Role Scope -->
     <section class="control-strip">
@@ -65,7 +143,7 @@
         </div>
         <div class="time-dates">
           <span id="date-start">Début : —</span>
-          <span id="date-end">Soutenance : —</span>
+          <span id="date-end">Fin prévue : —</span>
         </div>
       </div>
 
@@ -81,17 +159,135 @@
 
     <!-- Navigation Tabs -->
     <nav class="tabs" role="tablist" aria-label="Sections du tableau de bord">
-      <button class="tab active" data-tab="overview" role="tab" aria-selected="true" type="button">Vue d'ensemble</button>
+      <button class="tab active" data-tab="kanban" role="tab" aria-selected="true" type="button">Kanban <span class="tab-badge" id="tb-kanban">0</span></button>
+      <button class="tab" data-tab="pointage" role="tab" aria-selected="false" type="button">Pointage <span class="tab-badge" id="tb-hours">0 h</span></button>
+      <button class="tab" data-tab="overview" role="tab" aria-selected="false" type="button">Vue d'ensemble</button>
       <button class="tab" data-tab="deliverables" role="tab" aria-selected="false" type="button">Livrables <span class="tab-badge" id="tb-deliv">0</span></button>
       <button class="tab" data-tab="publications" role="tab" aria-selected="false" type="button">Publications &amp; Comms <span class="tab-badge" id="tb-pubs">0</span></button>
-      <button class="tab" data-tab="ip" role="tab" aria-selected="false" type="button">Brevets &amp; Startups <span class="tab-badge" id="tb-ip">0</span></button>
-      <button class="tab" data-tab="risks" role="tab" aria-selected="false" type="button">Risques &amp; Réunions <span class="tab-badge" id="tb-risks">0</span></button>
+      <button class="tab" data-tab="ip" role="tab" aria-selected="false" type="button">Brevets, Startups &amp; Risques <span class="tab-badge" id="tb-risks">0</span></button>
     </nav>
 
     <!-- Main Panels -->
     <main class="main-content">
-      <!-- 1. OVERVIEW -->
-      <section class="tab-panel active" id="panel-overview" role="tabpanel">
+      <!-- 1. KANBAN -->
+      <section class="tab-panel active" id="panel-kanban" role="tabpanel">
+        <div class="kanban-toolbar">
+          <div id="kanban-sem-pills" class="pill-group" role="group" aria-label="Filtrer par semestre"></div>
+          <div class="kanban-filters">
+            <select id="k-axe" class="input" aria-label="Filtrer par axe"><option value="">Tous axes</option></select>
+            <input id="k-search" class="input k-search" type="search" placeholder="Filtrer les cartes…" aria-label="Rechercher une tâche" />
+            <button id="btn-new-task" class="btn btn-primary" type="button">+ Nouvelle tâche</button>
+          </div>
+        </div>
+        <div id="kanban-board" class="kanban-board" aria-label="Tableau Kanban agile"></div>
+      </section>
+
+      <!-- 2. POINTAGE -->
+      <section class="tab-panel" id="panel-pointage" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <h2>Nouveau pointage rapide</h2>
+            <span class="muted" id="pt-current-user">Connecté : —</span>
+          </div>
+          <form id="pointage-form" class="pt-form">
+            <div class="field">
+              <label for="pt-date">Date</label>
+              <input id="pt-date" class="input" type="date" required />
+            </div>
+            <div class="field field-wide">
+              <label for="pt-task">Tâche liée</label>
+              <select id="pt-task" class="input"></select>
+            </div>
+            <div class="field">
+              <label for="pt-category">Catégorie</label>
+              <select id="pt-category" class="input">
+                <option value="Revue systématique">Revue systématique</option>
+                <option value="Données & Audit">Données &amp; Audit</option>
+                <option value="Code & Expérimentation">Code &amp; Expérimentation</option>
+                <option value="Rédaction">Rédaction</option>
+                <option value="Réunion / Encadrement">Réunion / Encadrement</option>
+                <option value="Valorisation / PI">Valorisation / PI</option>
+                <option value="Administratif">Administratif</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pt-hours">Heures</label>
+              <input id="pt-hours" class="input mono" type="number" step="0.25" min="0.25" max="16" value="1" required />
+            </div>
+            <div class="field field-full">
+              <div class="chip-row">
+                <span class="muted">Ajout rapide :</span>
+                <button type="button" class="chip" data-add-hours="0.5">+0,5 h</button>
+                <button type="button" class="chip" data-add-hours="1">+1 h</button>
+                <button type="button" class="chip" data-add-hours="2">+2 h</button>
+                <button type="button" class="chip" data-add-hours="4">+4 h</button>
+              </div>
+            </div>
+            <div class="pt-row-bottom">
+              <div class="field">
+                <label for="pt-note">Résumé des travaux</label>
+                <input id="pt-note" class="input" type="text" placeholder="Ex. : Validation de la grille, script d'audit, relecture…" required />
+              </div>
+              <div class="field">
+                <button type="submit" class="btn btn-primary">Enregistrer le pointage</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div id="pt-summary-grid" class="pt-summary-grid mt"></div>
+
+        <div class="overview-grid mt">
+          <div class="card">
+            <div class="card-head">
+              <h2>Heures par axe de recherche</h2>
+              <span class="muted mono" id="pt-axe-total">0 h</span>
+            </div>
+            <div id="pt-axe-bars" class="bar-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Répartition par catégorie</h2>
+              <span class="muted mono" id="pt-cat-count">—</span>
+            </div>
+            <div id="pt-cat-bars" class="bar-list"></div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-head">
+            <h2>Historique des pointages</h2>
+            <span class="muted mono" id="pt-log-count">—</span>
+          </div>
+          <div class="filter-bar">
+            <select id="pt-filter-role" class="input" aria-label="Filtrer par personne">
+              <option value="">Toute l'équipe</option>
+              <option value="Doctorante">Doctorante</option>
+              <option value="Encadrant">Encadrant</option>
+            </select>
+            <select id="pt-filter-period" class="input" aria-label="Filtrer par période">
+              <option value="all">Toutes périodes</option>
+              <option value="week">Cette semaine</option>
+              <option value="month">Ce mois-ci</option>
+            </select>
+            <select id="pt-filter-cat" class="input" aria-label="Filtrer par catégorie">
+              <option value="">Toutes catégories</option>
+              <option value="Revue systématique">Revue systématique</option>
+              <option value="Données & Audit">Données &amp; Audit</option>
+              <option value="Code & Expérimentation">Code &amp; Expérimentation</option>
+              <option value="Rédaction">Rédaction</option>
+              <option value="Réunion / Encadrement">Réunion / Encadrement</option>
+              <option value="Valorisation / PI">Valorisation / PI</option>
+              <option value="Administratif">Administratif</option>
+            </select>
+          </div>
+          <div id="pt-log-container"></div>
+        </div>
+      </section>
+
+      <!-- 3. OVERVIEW -->
+      <section class="tab-panel" id="panel-overview" role="tabpanel">
         <div class="overview-grid">
           <div class="card span-2">
             <div class="card-head">
@@ -104,7 +300,7 @@
           <div class="card">
             <div class="card-head">
               <h2>Avancement par semestre</h2>
-              <span class="muted">Livrables &amp; articles</span>
+              <span class="muted">Tâches &amp; articles</span>
             </div>
             <div id="semester-bars" class="bar-list"></div>
           </div>
@@ -117,21 +313,21 @@
             <div id="axis-bars" class="bar-list"></div>
           </div>
 
-          <div class="card span-2" id="hygiene-card">
+          <div class="card span-2">
             <div class="card-head">
-              <h2>Points de vigilance &amp; hygiène du classeur</h2>
-              <span class="muted mono" id="hygiene-count">—</span>
+              <h2>Derniers pointages</h2>
+              <button class="link-btn" type="button" id="btn-goto-pointage">Voir tout →</button>
             </div>
-            <div id="hygiene-list" class="alert-list"></div>
+            <div id="overview-recent-logs" class="recent-logs"></div>
           </div>
         </div>
       </section>
 
-      <!-- 2. DELIVERABLES -->
+      <!-- 4. DELIVERABLES LIST -->
       <section class="tab-panel" id="panel-deliverables" role="tabpanel">
         <div class="card">
           <div class="filter-bar">
-            <input id="f-search" class="input search-input" type="search" placeholder="Rechercher (ID, mot-clé, axe)…" aria-label="Rechercher un livrable" />
+            <input id="f-search" class="input search-input" type="search" placeholder="Rechercher (ID, titre, axe)…" aria-label="Rechercher un livrable" />
             <select id="f-semester" class="input" aria-label="Filtrer par semestre"><option value="">Tous semestres</option></select>
             <select id="f-axe" class="input" aria-label="Filtrer par axe"><option value="">Tous axes</option></select>
             <select id="f-alert" class="input" aria-label="Filtrer par alerte">
@@ -144,27 +340,26 @@
               <option value="OK">OK</option>
             </select>
             <button id="f-reset" class="btn btn-subtle" type="button">Réinitialiser</button>
+            <button id="btn-new-task-list" class="btn btn-primary" type="button">+ Tâche</button>
           </div>
           <div class="table-meta"><span id="deliv-count">—</span></div>
           <div id="deliv-container"></div>
         </div>
       </section>
 
-      <!-- 3. PUBLICATIONS & COMMS -->
+      <!-- 5. PUBLICATIONS & COMMS -->
       <section class="tab-panel" id="panel-publications" role="tabpanel">
-        <div class="overview-grid">
-          <div class="card span-2">
-            <div class="card-head">
-              <h2>Pipeline des publications (Doctorante vs Encadrant)</h2>
-              <span class="muted">7 jumeaux · E7 post-thèse (M38)</span>
-            </div>
-            <div id="pub-pipeline" class="pipeline-grid"></div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Pipeline des publications (Doctorante vs Encadrant)</h2>
+            <span class="muted">Statut modifiable directement dans le tableau</span>
           </div>
+          <div id="pub-pipeline" class="pipeline-grid"></div>
         </div>
 
         <div class="card mt">
           <div class="card-head">
-            <h2>Articles de revue (P1–P7 · E1–E7)</h2>
+            <h2>Articles de revue</h2>
             <span class="muted mono" id="pub-count">—</span>
           </div>
           <div id="pub-container"></div>
@@ -172,35 +367,32 @@
 
         <div class="card mt">
           <div class="card-head">
-            <h2>Communications scientifiques (C01–C10)</h2>
+            <h2>Communications scientifiques</h2>
             <span class="muted mono" id="comm-count">—</span>
           </div>
           <div id="comm-container"></div>
         </div>
       </section>
 
-      <!-- 4. PATENTS & STARTUPS -->
+      <!-- 6. PATENTS, STARTUPS, RISKS & MEETINGS -->
       <section class="tab-panel" id="panel-ip" role="tabpanel">
         <div class="card">
           <div class="card-head">
-            <h2>Portefeuille brevets &amp; règle d'or PI (Loi 17-97)</h2>
-            <span class="muted">Marge calculée sur la date effective de soumission</span>
+            <h2>Portefeuille brevets &amp; garde-fou antériorité PI</h2>
+            <span class="muted">Marge calculée en direct avant la soumission liée</span>
           </div>
           <div id="patent-grid" class="item-grid"></div>
         </div>
 
         <div class="card mt">
           <div class="card-head">
-            <h2>Idées de startups &amp; valorisation (S1–S6)</h2>
-            <span class="muted">Revenu potentiel calculé après saisie clients/ARPU</span>
+            <h2>Idées de startups &amp; valorisation</h2>
+            <span class="muted">Revenu potentiel calculé automatiquement</span>
           </div>
           <div id="startup-grid" class="item-grid"></div>
         </div>
-      </section>
 
-      <!-- 5. RISKS & MEETINGS -->
-      <section class="tab-panel" id="panel-risks" role="tabpanel">
-        <div class="overview-grid risks-layout">
+        <div class="overview-grid risks-layout mt">
           <div class="card">
             <div class="card-head">
               <h2>Matrice 5×5 (Prob. × Impact)</h2>
@@ -227,7 +419,7 @@
         <div class="card mt">
           <div class="card-head">
             <h2>Journal des réunions &amp; actions</h2>
-            <span class="muted mono" id="meeting-count">—</span>
+            <button id="btn-new-meeting" class="btn btn-primary btn-xs" type="button">+ Nouvelle réunion</button>
           </div>
           <div id="meeting-container"></div>
         </div>
@@ -235,13 +427,180 @@
     </main>
 
     <footer class="footer">
-      <span>Source unique : <code class="mono">data/Ph.d_Bouzit_CreditScoringTPME.xlsx</code></span>
-      <span>Actualisation automatique quotidienne (07:00 UTC) via GitHub Actions</span>
+      <span>Données privées synchronisées via Cloud Firestore (accès exclusif 2 comptes)</span>
+      <span id="footer-mode">Google SSO vérifié</span>
     </footer>
   </div>
 
-  <!-- Local file:// fallback generated alongside data.json -->
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+  <!-- SLIDE-OVER TASK & SUBTASKS DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="task-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title-heading" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-eyebrow">
+          <span id="d-id" class="mono">—</span>
+          <span id="d-alert-badge" class="badge neutral">—</span>
+        </div>
+        <h2 id="drawer-title-heading">Détails de la tâche</h2>
+      </div>
+      <button id="drawer-close" class="btn btn-icon" type="button" aria-label="Fermer">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <form id="task-form" class="drawer-section">
+        <div class="field">
+          <label for="t-title">Intitulé</label>
+          <input id="t-title" class="input" type="text" required />
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="t-col">Colonne Kanban</label>
+            <select id="t-col" class="input">
+              <option value="todo">À faire</option>
+              <option value="doing">En cours</option>
+              <option value="review">En revue</option>
+              <option value="blocked">Bloqué</option>
+              <option value="done">Terminé</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="t-owner">Responsable</label>
+            <select id="t-owner" class="input">
+              <option value="Doctorante">Doctorante</option>
+              <option value="Encadrant">Encadrant</option>
+              <option value="Partenaire">Partenaire</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="t-axe">Axe</label>
+            <select id="t-axe" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="t-semester">Semestre</label>
+            <select id="t-semester" class="input">
+              <option value="S1">S1</option>
+              <option value="S2">S2</option>
+              <option value="S3">S3</option>
+              <option value="S4">S4</option>
+              <option value="S5">S5</option>
+              <option value="S6">S6</option>
+              <option value="Post-thèse">Post-thèse</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="t-priority">Priorité</label>
+            <select id="t-priority" class="input">
+              <option value="high">Haute</option>
+              <option value="medium">Moyenne</option>
+              <option value="low">Basse</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="t-planned">Échéance initiale</label>
+            <input id="t-planned" class="input" type="date" />
+          </div>
+          <div class="field">
+            <label for="t-revised">Échéance révisée</label>
+            <input id="t-revised" class="input" type="date" />
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="slider-head">
+            <label for="t-progress">Avancement : <strong id="t-progress-val" class="mono">0 %</strong></label>
+            <label class="inline-check">
+              <input id="t-auto-prog" type="checkbox" checked />
+              <span>Calcul auto depuis les sous-tâches</span>
+            </label>
+          </div>
+          <input id="t-progress" class="range-input" type="range" min="0" max="100" step="5" value="0" />
+        </div>
+
+        <div class="field">
+          <label for="t-link">Lien (document / dépôt / Drive)</label>
+          <input id="t-link" class="input" type="url" placeholder="https://…" />
+        </div>
+
+        <div class="field">
+          <label for="t-comment">Description / notes</label>
+          <textarea id="t-comment" class="input textarea" rows="2" placeholder="Contexte, critères de validation…"></textarea>
+        </div>
+
+        <div class="drawer-actions">
+          <button type="submit" class="btn btn-primary">Enregistrer</button>
+          <button id="btn-delete-task" type="button" class="btn btn-danger-ghost">Supprimer</button>
+        </div>
+      </form>
+
+      <!-- SUBTASKS -->
+      <section class="drawer-section" id="section-subtasks">
+        <div class="section-head">
+          <h3>Sous-tâches</h3>
+          <span id="st-progress-label" class="mono muted">0 / 0</span>
+        </div>
+        <div class="track"><div id="st-progress-bar" class="track-fill" style="width: 0%"></div></div>
+        <div id="subtask-list" class="subtask-list"></div>
+        <form id="subtask-form" class="subtask-add">
+          <input id="st-title" class="input" type="text" placeholder="Ajouter une sous-tâche…" required />
+          <div class="subtask-add-row">
+            <select id="st-assignee" class="input input-xs">
+              <option value="Doctorante">Doctorante</option>
+              <option value="Encadrant">Encadrant</option>
+            </select>
+            <input id="st-due" class="input input-xs" type="date" aria-label="Échéance sous-tâche" />
+            <button type="submit" class="btn btn-subtle btn-xs">Ajouter</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- QUICK POINTAGE ON TASK -->
+      <section class="drawer-section" id="section-quick-log">
+        <div class="section-head">
+          <h3>Pointage rapide sur cette tâche</h3>
+          <span id="d-logged-total" class="mono muted">0 h cumulées</span>
+        </div>
+        <form id="drawer-log-form" class="quick-log-form">
+          <input id="dl-hours" class="input input-xs mono" type="number" step="0.25" min="0.25" max="16" value="1" required aria-label="Heures" />
+          <input id="dl-note" class="input input-xs" type="text" placeholder="Ce qui a été réalisé…" required />
+          <button type="submit" class="btn btn-primary btn-xs">Pointer</button>
+        </form>
+      </section>
+
+      <!-- COMMENTS / NOTES LOG -->
+      <section class="drawer-section" id="section-comments">
+        <div class="section-head">
+          <h3>Échanges &amp; commentaires</h3>
+          <span id="d-notes-count" class="mono muted">0</span>
+        </div>
+        <div id="notes-list" class="notes-list"></div>
+        <form id="note-form" class="note-add">
+          <input id="note-input" class="input input-xs" type="text" placeholder="Écrire un commentaire (visible en temps réel)…" required />
+          <button type="submit" class="btn btn-subtle btn-xs">Envoyer</button>
+        </form>
+      </section>
+    </div>
+  </aside>
+
+  <!-- GENERIC MODAL (Publication details & New Meeting) -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden></div>
+  <div id="modal-box" class="modal" role="dialog" aria-modal="true" hidden>
+    <div class="modal-head">
+      <h3 id="modal-title">Éditer</h3>
+      <button id="modal-close" class="btn btn-icon" type="button" aria-label="Fermer">✕</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>

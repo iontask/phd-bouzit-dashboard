@@ -6,3 +6,8 @@ Thumbs.db
 ~$*.xlsx
 .env
 _tmp_*/
+data/*.xlsx
+seed/
+site/data.json
+site/data.js
+site/firebase-config.local.js

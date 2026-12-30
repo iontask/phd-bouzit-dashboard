@@ -1,9 +1,10 @@
-name: Validate Excel Workbook
+name: Validate Dashboard & Privacy
 
 on:
   pull_request:
     paths:
-      - "data/**"
+      - "site/**"
+      - "firebase/**"
       - "scripts/**"
       - ".github/workflows/**"
 
@@ -22,11 +23,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
-        run: pip install --no-cache-dir openpyxl
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-      - name: Run Excel validator
-        run: python scripts/validate_excel.py
-
-      - name: Dry-run dashboard build
-        run: python scripts/build_dashboard_data.py
+      - name: Run privacy & syntax validator
+        run: python scripts/validate_site.py
