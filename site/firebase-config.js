@@ -20,12 +20,12 @@ export const ALLOWED_USERS = {
 };
 
 export const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: "",
+  apiKey: "AIzaSyBU68RYqARld6-QtwWPNO9j83V3aam8O7U",
+  authDomain: "phd-agile-dashboard.firebaseapp.com",
+  projectId: "phd-agile-dashboard",
+  storageBucket: "phd-agile-dashboard.firebasestorage.app",
+  messagingSenderId: "821602103661",
+  appId: "1:821602103661:web:f0fba7443af025ba31aa64",
 };
 
 const PLACEHOLDER_TOKENS = ["YOUR_", "REPLACE_", "TODO", "CHANGE_ME"];
