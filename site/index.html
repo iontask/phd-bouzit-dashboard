@@ -4,8 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="description" content="Espace privé de gestion agile et de suivi doctoral — accès exclusif encadrant et doctorante via Google SSO." />
   <title>Espace privé de suivi doctoral</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
   <link rel="stylesheet" href="styles.css" />
   <script>
     (function () {
@@ -111,6 +116,10 @@
         <button id="btn-export-json" class="btn btn-subtle" type="button" title="Exporter une sauvegarde JSON complète">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span>Exporter</span>
+        </button>
+        <button id="btn-notif" class="btn btn-icon btn-notif" type="button" aria-label="Notifications et alertes mobile" title="Notifications &amp; Push mobile">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notif-badge" class="notif-badge" hidden>0</span>
         </button>
         <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Basculer thème clair/sombre" title="Clair / Sombre">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -585,6 +594,155 @@
           <button type="submit" class="btn btn-subtle btn-xs">Envoyer</button>
         </form>
       </section>
+    </div>
+  </aside>
+
+  <!-- NOTIFICATIONS & MOBILE PUSH DRAWER -->
+  <div id="notif-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="notif-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="notif-drawer-title" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-eyebrow">
+          <span class="badge info">Temps réel &amp; Mobile</span>
+        </div>
+        <h2 id="notif-drawer-title">Notifications &amp; Push Mobile</h2>
+      </div>
+      <button id="notif-close" class="btn btn-icon" type="button" aria-label="Fermer">✕</button>
+    </div>
+
+    <div class="notif-tabs" role="tablist" aria-label="Sections notifications">
+      <button id="ntab-activity" class="notif-tab active" type="button" data-ntab="activity">Activité <span id="ntab-unread" class="tab-badge">0</span></button>
+      <button id="ntab-mobile" class="notif-tab" type="button" data-ntab="mobile">Push Mobile</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- ACTIVITY PANEL -->
+      <div id="npanel-activity" class="notif-panel active">
+        <div class="activity-bar">
+          <button id="btn-browser-notif-quick" class="btn btn-subtle btn-xs" type="button">Activer alertes navigateur</button>
+          <button id="btn-mark-all-read" class="link-btn" type="button">Tout marquer lu</button>
+        </div>
+        <div id="activity-list" class="activity-list"></div>
+      </div>
+
+      <!-- MOBILE PUSH PANEL -->
+      <div id="npanel-mobile" class="notif-panel" hidden>
+        <form id="notif-settings-form" class="notif-settings-form">
+          <div class="notif-card">
+            <div class="notif-card-head">
+              <strong>Réglages généraux</strong>
+            </div>
+            <label class="toggle-row">
+              <input id="ns-enabled" type="checkbox" checked />
+              <span>Activer les notifications push mobile</span>
+            </label>
+            <label class="toggle-row">
+              <input id="ns-privacy" type="checkbox" checked />
+              <span><strong>Mode discret</strong> (envoie uniquement rôle, action et ID — recommandé)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="ns-self" type="checkbox" />
+              <span>M'envoyer aussi mes propres modifications</span>
+            </label>
+          </div>
+
+          <div class="notif-card">
+            <div class="notif-card-head">
+              <strong>ntfy — Push Android &amp; iOS (recommandé)</strong>
+              <span class="badge ok">Gratuit</span>
+            </div>
+            <label class="toggle-row">
+              <input id="ns-ntfy-enabled" type="checkbox" />
+              <span>Activer l'envoi vers l'application <strong>ntfy</strong></span>
+            </label>
+
+            <div class="field">
+              <label id="ns-my-topic-label" for="ns-my-topic">Votre canal privé mobile</label>
+              <div class="topic-row">
+                <input id="ns-my-topic" class="input input-xs mono" type="text" placeholder="phd-enc-..." />
+                <button id="btn-copy-my-topic" type="button" class="btn btn-xs">Copier</button>
+              </div>
+            </div>
+
+            <div class="ntfy-links">
+              <button id="btn-gen-topics" type="button" class="btn btn-xs">Générer canaux privés</button>
+              <a id="link-open-ntfy" class="btn btn-xs" href="https://ntfy.sh" target="_blank" rel="noopener">Ouvrir dans ntfy</a>
+              <button id="btn-test-ntfy" type="button" class="btn btn-primary btn-xs">Tester sur mon téléphone</button>
+            </div>
+
+            <p class="muted" style="font-size:11px">1. Installez <strong>ntfy</strong> (Google Play / App Store). 2. Touchez <strong>+</strong> et abonnez-vous à votre canal privé ci-dessus. 3. Cliquez sur <strong>Tester</strong>.</p>
+
+            <details class="notif-details">
+              <summary>Canal du binôme &amp; serveur personnalisé</summary>
+              <div class="details-body">
+                <div class="field">
+                  <label id="ns-peer-topic-label" for="ns-peer-topic">Canal privé du binôme</label>
+                  <div class="topic-row">
+                    <input id="ns-peer-topic" class="input input-xs mono" type="text" placeholder="phd-doc-..." />
+                    <button id="btn-copy-peer-topic" type="button" class="btn btn-xs">Copier</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="ns-ntfy-server">Serveur ntfy</label>
+                  <input id="ns-ntfy-server" class="input input-xs mono" type="url" value="https://ntfy.sh" />
+                </div>
+                <div class="field">
+                  <label for="ns-ntfy-token">Jeton d'accès (optionnel, serveur privé)</label>
+                  <input id="ns-ntfy-token" class="input input-xs mono" type="password" placeholder="tk_..." autocomplete="off" />
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <details class="notif-card notif-details">
+            <summary><strong>Telegram Bot (optionnel)</strong></summary>
+            <div class="details-body">
+              <label class="toggle-row">
+                <input id="ns-tg-enabled" type="checkbox" />
+                <span>Activer les alertes Telegram</span>
+              </label>
+              <div class="field">
+                <label for="ns-tg-token">Bot Token (<code>@BotFather</code>)</label>
+                <input id="ns-tg-token" class="input input-xs mono" type="password" placeholder="123456:ABC-..." autocomplete="off" />
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="ns-tg-enc">Chat ID Encadrant</label>
+                  <input id="ns-tg-enc" class="input input-xs mono" type="text" placeholder="123456789" />
+                </div>
+                <div class="field">
+                  <label for="ns-tg-doc">Chat ID Doctorante</label>
+                  <input id="ns-tg-doc" class="input input-xs mono" type="text" placeholder="987654321" />
+                </div>
+              </div>
+              <button id="btn-test-tg" type="button" class="btn btn-xs">Tester Telegram</button>
+            </div>
+          </details>
+
+          <div class="notif-card">
+            <div class="notif-card-head">
+              <strong>Événements notifiés</strong>
+            </div>
+            <div class="check-grid">
+              <label class="inline-check"><input id="ev-tasks" type="checkbox" checked /><span>Tâches &amp; Kanban</span></label>
+              <label class="inline-check"><input id="ev-subtasks" type="checkbox" checked /><span>Sous-tâches</span></label>
+              <label class="inline-check"><input id="ev-comments" type="checkbox" checked /><span>Commentaires</span></label>
+              <label class="inline-check"><input id="ev-pointage" type="checkbox" checked /><span>Pointage</span></label>
+              <label class="inline-check"><input id="ev-other" type="checkbox" checked /><span>Articles, PI, risques, réunions</span></label>
+            </div>
+          </div>
+
+          <div class="notif-card">
+            <div class="notif-card-head">
+              <strong>Alertes navigateur / PWA</strong>
+              <span id="browser-notif-status" class="badge neutral">—</span>
+            </div>
+            <button id="btn-browser-notif" type="button" class="btn btn-subtle btn-xs w-full">Activer les notifications sur cet appareil</button>
+          </div>
+
+          <button type="submit" class="btn btn-primary w-full">Enregistrer les réglages</button>
+        </form>
+      </div>
     </div>
   </aside>
 

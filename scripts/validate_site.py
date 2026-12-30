@@ -24,7 +24,11 @@ REQUIRED_FILES = [
     "site/styles.css",
     "site/firebase-config.js",
     "site/store.js",
+    "site/notifications.js",
     "site/app.js",
+    "site/manifest.webmanifest",
+    "site/sw.js",
+    "site/icon.svg",
     "firebase/firestore.rules",
     "firebase/firestore.indexes.json",
 ]
@@ -58,6 +62,8 @@ REQUIRED_RULE_SNIPPETS = [
 JS_FILES = [
     "site/firebase-config.js",
     "site/store.js",
+    "site/notifications.js",
+    "site/sw.js",
     "site/app.js",
 ]
 
@@ -98,6 +104,8 @@ def main() -> int:
     scan_targets = list((ROOT / "site").glob("*.html"))
     scan_targets += list((ROOT / "site").glob("*.js"))
     scan_targets += list((ROOT / "site").glob("*.css"))
+    scan_targets += list((ROOT / "site").glob("*.webmanifest"))
+    scan_targets += list((ROOT / "site").glob("*.svg"))
     status_md = ROOT / "STATUS.md"
     if status_md.exists():
         scan_targets.append(status_md)

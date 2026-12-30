@@ -34,3 +34,16 @@ Ce guide permet d'activer l'accès **100 % privé** (lecture et écriture réser
 2. Cliquez sur **Se connecter avec Google** et connectez-vous avec `t.med.amine@gmail.com` (ou `bouzitousmane@gmail.com`).
 3. Dans la bannière **Importer Seed JSON**, sélectionnez votre fichier local `seed/phd_seed_initial.json` (généré en local par `scripts/build_dashboard_data.py`, jamais envoyé sur GitHub).
 4. Les **95 tâches**, **14 publications**, **10 communications**, **5 brevets**, **6 startups**, **13 risques** et **2 réunions** sont alors enregistrés dans Firestore et synchronisés en temps réel entre vous et la doctorante.
+
+## 6. Notifications mobile (Android & iOS, 100 % gratuit)
+
+Le tableau de bord intègre 3 couches de notifications (accessibles via l'icône **cloche** en haut à droite) :
+1. **Fil d'activité temps réel** (`activity_log` dans Firestore) avec compteur de non-lus et redirection directe vers la tâche modifiée.
+2. **Notifications navigateur / PWA** : installez l'application sur l'écran d'accueil mobile, puis cliquez sur **Activer les alertes navigateur**.
+3. **Push mobile même app fermée via `ntfy`** (ou Bot Telegram optionnel) :
+   - Ouvrez **Cloche → Push Mobile**.
+   - Cliquez sur **Générer canaux privés** puis sur **Enregistrer les réglages**.
+   - Installez l'app gratuite **ntfy** (Google Play / App Store), touchez **+** et abonnez-vous à votre canal privé (`phd-enc-...` pour l'encadrant, `phd-doc-...` pour la doctorante).
+   - Cliquez sur **Tester sur mon téléphone** pour vérifier la réception instantanée.
+   - Le **Mode discret** est activé par défaut : seul le rôle, l'action et l'identifiant (ex. `L04`) transitent par le relais push, sans aucun titre sensible.
+

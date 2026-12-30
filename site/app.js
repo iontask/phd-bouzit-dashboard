@@ -1,5 +1,15 @@
 import { isFirebaseConfigured, ALLOWED_USERS } from "./firebase-config.js";
 import { createFirebaseStore, createDemoStore } from "./store.js";
+import {
+  DEFAULT_NOTIF_SETTINGS,
+  normalizeNotifSettings,
+  generatePrivateTopic,
+  dispatchMobilePush,
+  registerServiceWorker,
+  getBrowserNotificationState,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+} from "./notifications.js";
 
 const KANBAN_COLS = [
   { key: "todo", label: "À faire", status: "À faire" },
@@ -43,6 +53,8 @@ const state = {
   activeTaskId: null,
   isNewTask: false,
   draggedTaskId: null,
+  notifTab: "activity",
+  notifDirty: false,
 };
 
 let toastTimer = null;
@@ -507,19 +519,45 @@ function renderKanban() {
   });
 }
 
+async function recordAndNotify({ event_group, action, entity_type, entity_id, title, detail }) {
+  if (!state.store || !state.user) return;
+  const event = {
+    actor_email: state.user.email,
+    actor_role: state.user.role,
+    event_group: event_group || "other",
+    action: action || "Mise à jour",
+    entity_type: entity_type || "task",
+    entity_id: entity_id || "",
+    title: title || "",
+    detail: detail || "",
+  };
+  state.store.logActivity?.(event).catch(() => {});
+  if (state.mode === "firebase") {
+    dispatchMobilePush(event, state.data?.notif_settings, {}).catch(() => {});
+  }
+}
+
 async function moveTaskToCol(taskId, targetCol) {
   const t = (state.data.tasks || []).find((x) => x.id === taskId);
   if (!t || (t.kanban_col || "todo") === targetCol) return;
+  const nextStatus = KANBAN_TO_STATUS[targetCol] || "À faire";
   const updated = {
     ...t,
     kanban_col: targetCol,
-    status: KANBAN_TO_STATUS[targetCol] || "À faire",
+    status: nextStatus,
     progress_pct: targetCol === "done" ? 100 : (targetCol === "todo" && t.progress_pct === 100 ? 0 : t.progress_pct),
     done_date: targetCol === "done" ? todayIso() : null,
   };
   try {
     await state.store.saveTask(updated);
-    showToast(`${t.id} → ${KANBAN_TO_STATUS[targetCol]}`);
+    showToast(`${t.id} → ${nextStatus}`);
+    recordAndNotify({
+      event_group: "tasks",
+      action: `Tâche déplacée → ${nextStatus}`,
+      entity_type: "task",
+      entity_id: t.id,
+      title: t.title,
+    });
   } catch (err) {
     showToast("Échec du déplacement : " + err.message, true);
   }
@@ -807,6 +845,13 @@ function renderPublications() {
       if (!p) return;
       await state.store.saveEntity("publications", { ...p, status: sel.value });
       showToast(`${p.id} → ${sel.value}`);
+      recordAndNotify({
+        event_group: "other",
+        action: `Article → ${sel.value}`,
+        entity_type: "publication",
+        entity_id: p.id,
+        title: p.title,
+      });
     });
   });
 
@@ -846,6 +891,13 @@ function renderPublications() {
       if (!c) return;
       await state.store.saveEntity("communications", { ...c, status: sel.value });
       showToast(`${c.id} → ${sel.value}`);
+      recordAndNotify({
+        event_group: "other",
+        action: `Communication → ${sel.value}`,
+        entity_type: "communication",
+        entity_id: c.id,
+        title: c.title,
+      });
     });
   });
 }
@@ -888,6 +940,13 @@ function renderIPAndRisks() {
       if (!b) return;
       await state.store.saveEntity("patents", { ...b, status: sel.value });
       showToast(`${b.id} → ${sel.value}`);
+      recordAndNotify({
+        event_group: "other",
+        action: `Brevet → ${sel.value}`,
+        entity_type: "patent",
+        entity_id: b.id,
+        title: b.title,
+      });
     });
   });
 
@@ -920,6 +979,13 @@ function renderIPAndRisks() {
       if (!s) return;
       await state.store.saveEntity("startups", { ...s, stage: sel.value });
       showToast(`${s.id} → ${sel.value}`);
+      recordAndNotify({
+        event_group: "other",
+        action: `Startup → ${sel.value}`,
+        entity_type: "startup",
+        entity_id: s.id,
+        title: s.title,
+      });
     });
   });
 
@@ -994,6 +1060,13 @@ function renderIPAndRisks() {
       if (!rk) return;
       await state.store.saveEntity("risks", { ...rk, status: sel.value });
       showToast(`${rk.id} → ${sel.value}`);
+      recordAndNotify({
+        event_group: "other",
+        action: `Risque → ${sel.value}`,
+        entity_type: "risk",
+        entity_id: rk.id,
+        title: rk.title,
+      });
     });
   });
 
@@ -1030,6 +1103,13 @@ function renderIPAndRisks() {
       if (!m) return;
       await state.store.saveEntity("meetings", { ...m, action_status: sel.value });
       showToast("Statut réunion mis à jour.");
+      recordAndNotify({
+        event_group: "other",
+        action: `Réunion → ${sel.value}`,
+        entity_type: "meeting",
+        entity_id: m.id,
+        title: m.topic,
+      });
     });
   });
 
@@ -1038,6 +1118,13 @@ function renderIPAndRisks() {
       if (!confirm("Supprimer ce compte rendu de réunion ?")) return;
       await state.store.deleteEntity("meetings", btn.dataset.delMtg);
       showToast("Réunion supprimée.");
+      recordAndNotify({
+        event_group: "other",
+        action: "Réunion supprimée",
+        entity_type: "meeting",
+        entity_id: btn.dataset.delMtg,
+        title: "",
+      });
     });
   });
 }
@@ -1053,8 +1140,12 @@ function renderAll() {
   renderDeliverables();
   renderPublications();
   renderIPAndRisks();
+  renderNotifBadgeAndFeed();
   if (state.activeTaskId && !state.isNewTask && !$("task-drawer").hidden) {
     renderDrawerSubSections();
+  }
+  if (!$("notif-drawer").hidden && state.notifTab === "mobile" && !state.notifDirty) {
+    populateNotifSettingsForm();
   }
 }
 
@@ -1148,14 +1239,17 @@ function renderDrawerSubSections() {
   $("subtask-list").querySelectorAll("[data-toggle-st]").forEach((cb) => {
     cb.addEventListener("change", async () => {
       const nextSubs = subs.map((s) => s.id === cb.dataset.toggleSt ? { ...s, done: cb.checked } : s);
-      await updateSubtasks(t, nextSubs);
+      const target = nextSubs.find((s) => s.id === cb.dataset.toggleSt);
+      const doneCnt = nextSubs.filter((s) => s.done).length;
+      await updateSubtasks(t, nextSubs, `${cb.checked ? "Sous-tâche cochée" : "Sous-tâche rouverte"} (${doneCnt}/${nextSubs.length})`, target?.title || "");
     });
   });
 
   $("subtask-list").querySelectorAll("[data-del-st]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      const removed = subs.find((s) => s.id === btn.dataset.delSt);
       const nextSubs = subs.filter((s) => s.id !== btn.dataset.delSt);
-      await updateSubtasks(t, nextSubs);
+      await updateSubtasks(t, nextSubs, "Sous-tâche supprimée", removed?.title || "");
     });
   });
 
@@ -1174,7 +1268,7 @@ function renderDrawerSubSections() {
     : '<div class="muted">Aucun commentaire pour le moment.</div>';
 }
 
-async function updateSubtasks(task, nextSubs) {
+async function updateSubtasks(task, nextSubs, actionLabel = "Sous-tâche mise à jour", detailText = "") {
   let nextPct = Number(task.progress_pct || 0);
   if (task.auto_progress !== false) {
     const done = nextSubs.filter((s) => s.done).length;
@@ -1184,6 +1278,14 @@ async function updateSubtasks(task, nextSubs) {
   $("t-progress-val").textContent = `${nextPct} %`;
   try {
     await state.store.saveTask({ ...task, subtasks: nextSubs, progress_pct: nextPct });
+    recordAndNotify({
+      event_group: "subtasks",
+      action: actionLabel,
+      entity_type: "task",
+      entity_id: task.id,
+      title: task.title,
+      detail: detailText,
+    });
   } catch (err) {
     showToast("Erreur sous-tâche : " + err.message, true);
   }
@@ -1245,6 +1347,13 @@ function openPubModal(pubId) {
     });
     closeModal();
     showToast(`Article ${p.id} mis à jour.`);
+    recordAndNotify({
+      event_group: "other",
+      action: `Article modifié (${$("pe-status").value})`,
+      entity_type: "publication",
+      entity_id: p.id,
+      title: $("pe-title").value.trim(),
+    });
   });
 }
 
@@ -1269,8 +1378,9 @@ function openNewMeetingModal() {
   $("mtg-new-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const nextNum = (state.data.meetings || []).length + 1;
+    const newMtgId = `M${String(nextNum).padStart(2, "0")}-${Date.now().toString(36).slice(-3)}`;
     await state.store.saveEntity("meetings", {
-      id: `M${String(nextNum).padStart(2, "0")}-${Date.now().toString(36).slice(-3)}`,
+      id: newMtgId,
       date: $("mn-date").value,
       type: $("mn-type").value,
       participants: "Encadrant, Doctorante",
@@ -1284,7 +1394,198 @@ function openNewMeetingModal() {
     });
     closeModal();
     showToast("Compte rendu ajouté.");
+    recordAndNotify({
+      event_group: "other",
+      action: "Nouvelle réunion ajoutée",
+      entity_type: "meeting",
+      entity_id: newMtgId,
+      title: $("mn-topic").value.trim(),
+    });
   });
+}
+
+/* ==================== NOTIFICATIONS & MOBILE PUSH ==================== */
+function fmtRelativeTime(iso) {
+  if (!iso) return "";
+  const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (Number.isNaN(diffMin)) return fmtDateTime(iso);
+  if (diffMin < 1) return "À l'instant";
+  if (diffMin < 60) return `Il y a ${diffMin} min`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `Il y a ${diffH} h`;
+  return fmtDateTime(iso);
+}
+
+function unreadActivities() {
+  const email = state.user?.email || "";
+  return (state.data?.activity_log || []).filter((a) => {
+    const rb = Array.isArray(a.read_by) ? a.read_by : [];
+    return a.actor_email !== email && !rb.includes(email);
+  });
+}
+
+function renderNotifBadgeAndFeed() {
+  const list = [...(state.data?.activity_log || [])].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+  const unread = unreadActivities();
+  const badge = $("notif-badge");
+  badge.textContent = unread.length > 9 ? "9+" : String(unread.length);
+  badge.hidden = unread.length === 0;
+  $("ntab-unread").textContent = String(unread.length);
+
+  const perm = getBrowserNotificationState();
+  const quickBtn = $("btn-browser-notif-quick");
+  const fullStatus = $("browser-notif-status");
+  if (perm === "granted") {
+    quickBtn.textContent = "Alertes navigateur actives";
+    quickBtn.disabled = true;
+    fullStatus.className = "badge ok";
+    fullStatus.textContent = "Activé";
+  } else if (perm === "denied") {
+    quickBtn.textContent = "Alertes bloquées (navigateur)";
+    quickBtn.disabled = true;
+    fullStatus.className = "badge danger";
+    fullStatus.textContent = "Bloqué";
+  } else if (perm === "unsupported") {
+    quickBtn.hidden = true;
+    fullStatus.className = "badge neutral";
+    fullStatus.textContent = "Non supporté";
+  } else {
+    quickBtn.textContent = "Activer alertes navigateur";
+    quickBtn.disabled = false;
+    fullStatus.className = "badge warn";
+    fullStatus.textContent = "Désactivé";
+  }
+
+  const email = state.user?.email || "";
+  const container = $("activity-list");
+  if (!list.length) {
+    container.innerHTML = '<div class="empty-state">Aucune activité récente enregistrée.</div>';
+    return;
+  }
+
+  container.innerHTML = list.map((a) => {
+    const rb = Array.isArray(a.read_by) ? a.read_by : [];
+    const isUnread = a.actor_email !== email && !rb.includes(email);
+    const idChip = a.entity_id ? `<span class="badge neutral mono">${esc(a.entity_id)}</span>` : "";
+    const detail = [a.title, a.detail].filter(Boolean).join(" — ");
+    return `<div class="activity-item${isUnread ? " unread" : ""}" data-act-id="${esc(a.id)}" data-act-type="${esc(a.entity_type || "")}" data-act-entity="${esc(a.entity_id || "")}">
+      <div class="activity-top">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${ownerBadge(a.actor_role)}${idChip}</div>
+        <span class="activity-time">${esc(fmtRelativeTime(a.created_at))}</span>
+      </div>
+      <div class="activity-action">${esc(a.action || "Mise à jour")}</div>
+      ${detail ? `<div class="activity-detail">${esc(detail)}</div>` : ""}
+    </div>`;
+  }).join("");
+
+  container.querySelectorAll(".activity-item").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const actId = el.dataset.actId;
+      const eType = el.dataset.actType;
+      const eId = el.dataset.actEntity;
+      if (actId && state.user?.email) {
+        await state.store.markActivityRead([actId], state.user.email);
+      }
+      closeNotifDrawer();
+      if (eType === "task" && eId && (state.data?.tasks || []).some((t) => t.id === eId)) {
+        openTaskDrawer(eId);
+      } else if (eType === "pointage") {
+        activateTab("pointage");
+      } else if (eType === "publication" || eType === "communication") {
+        activateTab("publications");
+      } else if (["patent", "startup", "risk", "meeting"].includes(eType)) {
+        activateTab("ip");
+      }
+    });
+  });
+}
+
+function updateNtfyDeepLink() {
+  const topic = ($("ns-my-topic").value || "").trim();
+  const server = ($("ns-ntfy-server").value || "https://ntfy.sh").trim().replace(/\/+$/, "");
+  const host = server.replace(/^https?:\/\//, "");
+  const link = $("link-open-ntfy");
+  if (topic) {
+    link.href = `https://${host}/${encodeURIComponent(topic)}`;
+  } else {
+    link.href = server || "https://ntfy.sh";
+  }
+}
+
+function populateNotifSettingsForm() {
+  const s = normalizeNotifSettings(state.data?.notif_settings);
+  const isDoc = state.user?.role === "Doctorante";
+  $("ns-enabled").checked = s.enabled !== false;
+  $("ns-privacy").checked = s.privacy_mode !== false;
+  $("ns-self").checked = Boolean(s.notify_self);
+  $("ns-ntfy-enabled").checked = Boolean(s.ntfy_enabled);
+  $("ns-my-topic-label").textContent = isDoc ? "Votre canal privé mobile (Doctorante)" : "Votre canal privé mobile (Encadrant)";
+  $("ns-peer-topic-label").textContent = isDoc ? "Canal privé du binôme (Encadrant)" : "Canal privé du binôme (Doctorante)";
+  $("ns-my-topic").value = isDoc ? (s.ntfy_topic_doctorante || "") : (s.ntfy_topic_encadrant || "");
+  $("ns-peer-topic").value = isDoc ? (s.ntfy_topic_encadrant || "") : (s.ntfy_topic_doctorante || "");
+  $("ns-ntfy-server").value = s.ntfy_server || "https://ntfy.sh";
+  $("ns-ntfy-token").value = s.ntfy_token || "";
+  $("ns-tg-enabled").checked = Boolean(s.telegram_enabled);
+  $("ns-tg-token").value = s.telegram_bot_token || "";
+  $("ns-tg-enc").value = s.telegram_chat_encadrant || "";
+  $("ns-tg-doc").value = s.telegram_chat_doctorante || "";
+  $("ev-tasks").checked = s.events.tasks !== false;
+  $("ev-subtasks").checked = s.events.subtasks !== false;
+  $("ev-comments").checked = s.events.comments !== false;
+  $("ev-pointage").checked = s.events.pointage !== false;
+  $("ev-other").checked = s.events.other !== false;
+  state.notifDirty = false;
+  updateNtfyDeepLink();
+}
+
+function readNotifSettingsForm() {
+  const isDoc = state.user?.role === "Doctorante";
+  const myTopic = $("ns-my-topic").value.trim();
+  const peerTopic = $("ns-peer-topic").value.trim();
+  return normalizeNotifSettings({
+    enabled: $("ns-enabled").checked,
+    privacy_mode: $("ns-privacy").checked,
+    notify_self: $("ns-self").checked,
+    ntfy_enabled: $("ns-ntfy-enabled").checked,
+    ntfy_server: $("ns-ntfy-server").value.trim() || "https://ntfy.sh",
+    ntfy_topic_encadrant: isDoc ? peerTopic : myTopic,
+    ntfy_topic_doctorante: isDoc ? myTopic : peerTopic,
+    ntfy_token: $("ns-ntfy-token").value.trim(),
+    telegram_enabled: $("ns-tg-enabled").checked,
+    telegram_bot_token: $("ns-tg-token").value.trim(),
+    telegram_chat_encadrant: $("ns-tg-enc").value.trim(),
+    telegram_chat_doctorante: $("ns-tg-doc").value.trim(),
+    events: {
+      tasks: $("ev-tasks").checked,
+      subtasks: $("ev-subtasks").checked,
+      comments: $("ev-comments").checked,
+      pointage: $("ev-pointage").checked,
+      other: $("ev-other").checked,
+    },
+  });
+}
+
+function activateNotifTab(tabKey) {
+  state.notifTab = tabKey;
+  $("ntab-activity").classList.toggle("active", tabKey === "activity");
+  $("ntab-mobile").classList.toggle("active", tabKey === "mobile");
+  $("npanel-activity").hidden = tabKey !== "activity";
+  $("npanel-mobile").hidden = tabKey !== "mobile";
+  if (tabKey === "mobile") populateNotifSettingsForm();
+}
+
+function openNotifDrawer(defaultTab = "activity") {
+  closeDrawer();
+  renderNotifBadgeAndFeed();
+  activateNotifTab(defaultTab);
+  $("notif-backdrop").hidden = false;
+  $("notif-drawer").hidden = false;
+}
+
+function closeNotifDrawer() {
+  $("notif-drawer").hidden = true;
+  $("notif-backdrop").hidden = true;
+  state.notifDirty = false;
 }
 
 /* ==================== TAB SWITCHING ==================== */
@@ -1420,9 +1721,18 @@ function bindUIEvents() {
         hours,
         note: $("pt-note").value.trim(),
       });
+      const noteText = $("pt-note").value.trim();
       $("pt-note").value = "";
       $("pt-hours").value = "1";
       showToast(`Pointage enregistré (${fmtHours(hours)}).`);
+      recordAndNotify({
+        event_group: "pointage",
+        action: `Pointage enregistré (+${fmtHours(hours)})`,
+        entity_type: "pointage",
+        entity_id: taskId || "",
+        title: $("pt-category").value,
+        detail: noteText,
+      });
     } catch (err) {
       showToast("Erreur pointage : " + err.message, true);
     }
@@ -1494,6 +1804,13 @@ function bindUIEvents() {
     try {
       const saved = await state.store.saveTask(updated);
       showToast(state.isNewTask ? `Tâche ${saved.id} créée.` : `Tâche ${saved.id} enregistrée.`);
+      recordAndNotify({
+        event_group: "tasks",
+        action: state.isNewTask ? "Nouvelle tâche créée" : "Tâche mise à jour",
+        entity_type: "task",
+        entity_id: saved.id,
+        title: saved.title,
+      });
       closeDrawer();
     } catch (err) {
       showToast("Erreur sauvegarde : " + err.message, true);
@@ -1503,10 +1820,19 @@ function bindUIEvents() {
   $("btn-delete-task").addEventListener("click", async () => {
     if (!state.activeTaskId) return;
     if (!confirm(`Supprimer définitivement la tâche ${state.activeTaskId} ?`)) return;
+    const deletedId = state.activeTaskId;
+    const deletedTask = (state.data.tasks || []).find((x) => x.id === deletedId);
     try {
-      await state.store.deleteTask(state.activeTaskId);
+      await state.store.deleteTask(deletedId);
       closeDrawer();
       showToast("Tâche supprimée.");
+      recordAndNotify({
+        event_group: "tasks",
+        action: "Tâche supprimée",
+        entity_type: "task",
+        entity_id: deletedId,
+        title: deletedTask?.title || "",
+      });
     } catch (err) {
       showToast("Erreur suppression : " + err.message, true);
     }
@@ -1530,7 +1856,7 @@ function bindUIEvents() {
     ];
     $("st-title").value = "";
     $("st-due").value = "";
-    await updateSubtasks(t, nextSubs);
+    await updateSubtasks(t, nextSubs, "Sous-tâche ajoutée", title);
   });
 
   $("drawer-log-form").addEventListener("submit", async (e) => {
@@ -1551,6 +1877,14 @@ function bindUIEvents() {
     $("dl-note").value = "";
     $("dl-hours").value = "1";
     showToast(`+${fmtHours(hours)} pointées sur ${t.id}.`);
+    recordAndNotify({
+      event_group: "pointage",
+      action: `Pointage rapide (+${fmtHours(hours)})`,
+      entity_type: "task",
+      entity_id: t.id,
+      title: t.title,
+      detail: note,
+    });
   });
 
   $("note-form").addEventListener("submit", async (e) => {
@@ -1571,6 +1905,122 @@ function bindUIEvents() {
     ];
     $("note-input").value = "";
     await state.store.saveTask({ ...t, notes_log });
+    recordAndNotify({
+      event_group: "comments",
+      action: "Nouveau commentaire",
+      entity_type: "task",
+      entity_id: t.id,
+      title: t.title,
+      detail: text,
+    });
+  });
+
+  // Notifications drawer controls
+  $("btn-notif").addEventListener("click", () => openNotifDrawer("activity"));
+  $("notif-close").addEventListener("click", closeNotifDrawer);
+  $("notif-backdrop").addEventListener("click", closeNotifDrawer);
+  $("ntab-activity").addEventListener("click", () => activateNotifTab("activity"));
+  $("ntab-mobile").addEventListener("click", () => activateNotifTab("mobile"));
+
+  $("btn-mark-all-read").addEventListener("click", async () => {
+    const ids = unreadActivities().map((a) => a.id);
+    if (!ids.length) { showToast("Tout est déjà lu."); return; }
+    await state.store.markActivityRead(ids, state.user?.email);
+    showToast("Toutes les notifications marquées lues.");
+  });
+
+  const handleBrowserNotifPerm = async () => {
+    const perm = await requestBrowserNotificationPermission();
+    renderNotifBadgeAndFeed();
+    if (perm === "granted") showToast("Alertes navigateur activées sur cet appareil.");
+    else if (perm === "denied") showToast("Autorisation refusée dans les réglages du navigateur.", true);
+  };
+  $("btn-browser-notif-quick").addEventListener("click", handleBrowserNotifPerm);
+  $("btn-browser-notif").addEventListener("click", handleBrowserNotifPerm);
+
+  $("notif-settings-form").addEventListener("input", () => {
+    state.notifDirty = true;
+    updateNtfyDeepLink();
+  });
+
+  $("btn-gen-topics").addEventListener("click", () => {
+    const isDoc = state.user?.role === "Doctorante";
+    const tEnc = generatePrivateTopic("Encadrant");
+    const tDoc = generatePrivateTopic("Doctorante");
+    $("ns-my-topic").value = isDoc ? tDoc : tEnc;
+    $("ns-peer-topic").value = isDoc ? tEnc : tDoc;
+    $("ns-ntfy-enabled").checked = true;
+    state.notifDirty = true;
+    updateNtfyDeepLink();
+    showToast("2 canaux privés générés — cliquez sur Enregistrer.");
+  });
+
+  const copyField = async (inputId) => {
+    const val = $(inputId).value.trim();
+    if (!val) { showToast("Aucun canal à copier.", true); return; }
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast("Canal copié dans le presse-papiers.");
+    } catch (_err) {
+      $(inputId).select();
+      showToast("Sélectionnez et copiez : " + val);
+    }
+  };
+  $("btn-copy-my-topic").addEventListener("click", () => copyField("ns-my-topic"));
+  $("btn-copy-peer-topic").addEventListener("click", () => copyField("ns-peer-topic"));
+
+  $("btn-test-ntfy").addEventListener("click", async () => {
+    const settings = readNotifSettingsForm();
+    if (state.mode === "demo") {
+      showToast("Mode démo : en mode réel, un push ntfy part vers votre téléphone.");
+      return;
+    }
+    const res = await dispatchMobilePush(
+      {
+        actor_role: state.user?.role || "Encadrant",
+        event_group: "other",
+        action: "Notification de test réussie",
+        entity_id: "TEST",
+        title: "Test mobile ntfy",
+      },
+      settings,
+      { isTest: true, onlyChannel: "ntfy", forceTargetRole: state.user?.role }
+    );
+    if (res.sent > 0) showToast("Test ntfy envoyé ! Vérifiez votre téléphone.");
+    else showToast(res.errors[0] || "Renseignez votre canal privé ntfy d'abord.", true);
+  });
+
+  $("btn-test-tg").addEventListener("click", async () => {
+    const settings = readNotifSettingsForm();
+    if (state.mode === "demo") {
+      showToast("Mode démo : en mode réel, un message Telegram part vers votre chat.");
+      return;
+    }
+    const res = await dispatchMobilePush(
+      {
+        actor_role: state.user?.role || "Encadrant",
+        event_group: "other",
+        action: "Test Telegram réussi",
+        entity_id: "TEST",
+        title: "Test mobile Telegram",
+      },
+      settings,
+      { isTest: true, onlyChannel: "telegram", forceTargetRole: state.user?.role }
+    );
+    if (res.sent > 0) showToast("Test Telegram envoyé !");
+    else showToast(res.errors[0] || "Renseignez Bot Token et Chat ID.", true);
+  });
+
+  $("notif-settings-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const nextSettings = readNotifSettingsForm();
+      await state.store.saveNotifSettings(nextSettings);
+      state.notifDirty = false;
+      showToast("Réglages de notifications enregistrés.");
+    } catch (err) {
+      showToast("Erreur sauvegarde réglages : " + err.message, true);
+    }
   });
 
   // Modal close
@@ -1579,6 +2029,7 @@ function bindUIEvents() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!$("modal-box").hidden) closeModal();
+      else if (!$("notif-drawer").hidden) closeNotifDrawer();
       else if (!$("task-drawer").hidden) closeDrawer();
     }
   });
@@ -1604,6 +2055,17 @@ const storeCallbacks = {
     state.data = snapshot;
     renderAll();
   },
+  onNewActivity(newItems) {
+    const myEmail = state.user?.email || "";
+    const privacyMode = state.data?.notif_settings?.privacy_mode !== false;
+    newItems
+      .filter((ev) => ev.actor_email && ev.actor_email !== myEmail)
+      .slice(0, 3)
+      .forEach((ev) => {
+        showToast(`${ev.actor_role || "Équipe"} : ${ev.action}${ev.entity_id ? " (" + ev.entity_id + ")" : ""}`);
+        showBrowserNotification(ev, privacyMode);
+      });
+  },
   onError(msg) {
     showToast(msg, true);
   },
@@ -1620,11 +2082,14 @@ function startDemoMode(params) {
     }
     const reqTask = params?.get?.("openTask");
     if (reqTask) openTaskDrawer(reqTask);
+    const reqNotif = params?.get?.("openNotif");
+    if (reqNotif === "activity" || reqNotif === "mobile") openNotifDrawer(reqNotif);
   });
 }
 
 async function boot() {
   bindUIEvents();
+  registerServiceWorker();
   const params = new URLSearchParams(window.location.search);
 
   if (params.get("demo") === "1") {

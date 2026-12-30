@@ -13,6 +13,7 @@ Application web **minimaliste, responsive et privée**, hébergée sur **GitHub 
 - **Tâches & sous-tâches** : tiroir latéral éditable avec gestion complète des sous-tâches, calcul automatique du `%` d'avancement, liens et fil de commentaires en temps réel.
 - **Pointage (heures & suivi)** : saisie rapide liée aux tâches, puces `+0,5 h / +1 h / +2 h / +4 h`, tableaux de bord hebdo/mensuel/axe/catégorie et historique filtrable.
 - **Vues consolidées** : KPI dynamiques, liste des livrables, pipeline publications & communications, portefeuille brevets (marge d'antériorité PI en direct), startups, matrice des risques 5×5 et journal des réunions.
+- **Notifications temps réel & Push mobile (Android/iOS)** : cloche d'activité non-lue, PWA installable avec notifications navigateur, et push instantané app fermée via **ntfy** (canaux privés + **Mode discret** par défaut) ou **Bot Telegram** optionnel.
 - **Aperçu démo local** : accessible via `?demo=1` avec des données **100 % fictives** stockées dans `localStorage`.
 
 ## Régénérer le fichier Seed local (jamais commité)

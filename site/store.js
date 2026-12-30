@@ -13,6 +13,10 @@ import {
   ALLOWED_USERS,
   getAuthorizedProfile,
 } from "./firebase-config.js";
+import {
+  DEFAULT_NOTIF_SETTINGS,
+  normalizeNotifSettings,
+} from "./notifications.js";
 
 const FIREBASE_VERSION = "11.6.1";
 const DEMO_STORAGE_KEY = "phd-demo-sandbox-v2";
@@ -47,6 +51,8 @@ function emptyCollections() {
     startups: [],
     risks: [],
     meetings: [],
+    activity_log: [],
+    notif_settings: DEFAULT_NOTIF_SETTINGS(),
   };
 }
 
@@ -496,6 +502,53 @@ function buildFictionalDemoData() {
         updated_at: nowIso,
       },
     ],
+    activity_log: [
+      {
+        id: "ACT-DEMO-1",
+        actor_email: "bouzitousmane@gmail.com",
+        actor_role: "Doctorante",
+        event_group: "comments",
+        action: "Nouveau commentaire",
+        entity_type: "task",
+        entity_id: "DEMO-01",
+        title: "Structurer le protocole de revue systématique",
+        detail: "Colonne « Type d'étude » intégrée dans la grille.",
+        created_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
+        read_by: ["bouzitousmane@gmail.com"],
+      },
+      {
+        id: "ACT-DEMO-2",
+        actor_email: "bouzitousmane@gmail.com",
+        actor_role: "Doctorante",
+        event_group: "pointage",
+        action: "Pointage enregistré (+3,5 h)",
+        entity_type: "task",
+        entity_id: "DEMO-01",
+        title: "Revue systématique",
+        detail: "Criblage de 18 résumés et mise à jour de la grille.",
+        created_at: new Date(Date.now() - 95 * 60 * 1000).toISOString(),
+        read_by: ["bouzitousmane@gmail.com"],
+      },
+      {
+        id: "ACT-DEMO-3",
+        actor_email: "t.med.amine@gmail.com",
+        actor_role: "Encadrant",
+        event_group: "tasks",
+        action: "Tâche déplacée → En revue",
+        entity_type: "task",
+        entity_id: "DEMO-03",
+        title: "Relire la note de cadrage scientifique S1",
+        detail: "",
+        created_at: new Date(Date.now() - 22 * 3600 * 1000).toISOString(),
+        read_by: ["t.med.amine@gmail.com"],
+      },
+    ],
+    notif_settings: {
+      ...DEFAULT_NOTIF_SETTINGS(),
+      ntfy_enabled: true,
+      ntfy_topic_encadrant: "phd-enc-demo-preview",
+      ntfy_topic_doctorante: "phd-doc-demo-preview",
+    },
   };
 }
 
@@ -520,7 +573,12 @@ export function createDemoStore(callbacks) {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.meta && Array.isArray(parsed.tasks)) {
-          return parsed;
+          return {
+            ...emptyCollections(),
+            ...parsed,
+            activity_log: Array.isArray(parsed.activity_log) ? parsed.activity_log : [],
+            notif_settings: normalizeNotifSettings(parsed.notif_settings),
+          };
         }
       }
     } catch (_e) {
@@ -618,6 +676,41 @@ export function createDemoStore(callbacks) {
       state[col] = state[col].filter((x) => x.id !== id);
       persist();
     },
+    async logActivity(event) {
+      const actorEmail = event.actor_email || activeEmail;
+      const actorRole = event.actor_role || getAuthorizedProfile(actorEmail)?.role || "Encadrant";
+      const entry = {
+        id: makeDocId("ACT"),
+        actor_email: actorEmail,
+        actor_role: actorRole,
+        event_group: event.event_group || "other",
+        action: event.action || "Mise à jour",
+        entity_type: event.entity_type || "task",
+        entity_id: event.entity_id || "",
+        title: event.title || "",
+        detail: event.detail || "",
+        created_at: new Date().toISOString(),
+        read_by: [actorEmail],
+      };
+      state.activity_log = [entry, ...(state.activity_log || [])].slice(0, 80);
+      persist();
+      return entry;
+    },
+    async markActivityRead(ids, email) {
+      if (!Array.isArray(ids) || !ids.length || !email) return;
+      const idSet = new Set(ids);
+      state.activity_log = (state.activity_log || []).map((a) => {
+        if (!idSet.has(a.id)) return a;
+        const rb = Array.isArray(a.read_by) ? a.read_by : [];
+        return rb.includes(email) ? a : { ...a, read_by: [...rb, email] };
+      });
+      persist();
+    },
+    async saveNotifSettings(settings) {
+      state.notif_settings = normalizeNotifSettings(settings);
+      persist();
+      return state.notif_settings;
+    },
     async importSeed(bundle) {
       if (!bundle || bundle.schema_version !== 2 || !Array.isArray(bundle.tasks)) {
         throw new Error("Fichier Seed invalide (schema_version=2 et tableau tasks requis).");
@@ -657,18 +750,22 @@ export function createFirebaseStore(callbacks) {
   let unsubs = [];
   let authUnsub = null;
   let snapshot = emptyCollections();
+  let activityInitialized = false;
+  let seenActivityIds = new Set();
 
   function stopDataListeners() {
     unsubs.forEach((fn) => {
       try { fn(); } catch (_e) {}
     });
     unsubs = [];
+    activityInitialized = false;
+    seenActivityIds = new Set();
   }
 
   function startDataListeners() {
     stopDataListeners();
     callbacks.onSyncState?.("syncing");
-    let pending = ENTITY_COLLECTIONS.length + 1;
+    let pending = ENTITY_COLLECTIONS.length + 3;
 
     function markLoaded() {
       pending = Math.max(0, pending - 1);
@@ -693,6 +790,53 @@ export function createFirebaseStore(callbacks) {
           markLoaded();
         },
         handleErr
+      )
+    );
+
+    const notifRef = fsMod.doc(db, "meta", "notifications");
+    unsubs.push(
+      fsMod.onSnapshot(
+        notifRef,
+        (docSnap) => {
+          snapshot.notif_settings = docSnap.exists()
+            ? normalizeNotifSettings(docSnap.data())
+            : DEFAULT_NOTIF_SETTINGS();
+          markLoaded();
+        },
+        handleErr
+      )
+    );
+
+    const actQuery = fsMod.query(
+      fsMod.collection(db, "activity_log"),
+      fsMod.orderBy("created_at", "desc"),
+      fsMod.limit(80)
+    );
+    unsubs.push(
+      fsMod.onSnapshot(
+        actQuery,
+        (querySnap) => {
+          const items = [];
+          const fresh = [];
+          querySnap.forEach((d) => {
+            const item = { id: d.id, ...d.data() };
+            items.push(item);
+            if (!seenActivityIds.has(item.id)) {
+              seenActivityIds.add(item.id);
+              if (activityInitialized) fresh.push(item);
+            }
+          });
+          activityInitialized = true;
+          snapshot.activity_log = items;
+          markLoaded();
+          if (fresh.length) {
+            callbacks.onNewActivity?.(deepClone(fresh));
+          }
+        },
+        (err) => {
+          console.warn("[Activity listener warning]", err);
+          markLoaded();
+        }
       )
     );
 
@@ -834,6 +978,56 @@ export function createFirebaseStore(callbacks) {
     async deleteEntity(col, id) {
       if (!ENTITY_COLLECTIONS.includes(col)) throw new Error("Collection inconnue: " + col);
       await withSaving(() => fsMod.deleteDoc(fsMod.doc(db, col, id)));
+    },
+    async logActivity(event) {
+      const id = makeDocId("ACT");
+      const actorEmail = event.actor_email || currentUser?.email || "unknown";
+      const actorRole = event.actor_role || currentUser?.role || "Encadrant";
+      const payload = {
+        id,
+        actor_email: actorEmail,
+        actor_role: actorRole,
+        event_group: event.event_group || "other",
+        action: event.action || "Mise à jour",
+        entity_type: event.entity_type || "task",
+        entity_id: event.entity_id || "",
+        title: event.title || "",
+        detail: event.detail || "",
+        created_at: new Date().toISOString(),
+        read_by: [actorEmail],
+      };
+      try {
+        seenActivityIds.add(id);
+        await fsMod.setDoc(fsMod.doc(db, "activity_log", id), payload);
+      } catch (err) {
+        console.warn("[logActivity skipped]", err);
+      }
+      return payload;
+    },
+    async markActivityRead(ids, email) {
+      if (!Array.isArray(ids) || !ids.length || !email) return;
+      try {
+        const batch = fsMod.writeBatch(db);
+        ids.slice(0, 80).forEach((id) => {
+          batch.set(
+            fsMod.doc(db, "activity_log", id),
+            { read_by: fsMod.arrayUnion(email) },
+            { merge: true }
+          );
+        });
+        await batch.commit();
+      } catch (err) {
+        console.warn("[markActivityRead warning]", err);
+      }
+    },
+    async saveNotifSettings(settings) {
+      const payload = {
+        ...normalizeNotifSettings(settings),
+        updated_by: currentUser?.email || "unknown",
+        updated_at: new Date().toISOString(),
+      };
+      await withSaving(() => fsMod.setDoc(fsMod.doc(db, "meta", "notifications"), payload));
+      return payload;
     },
     async importSeed(bundle, userEmail) {
       if (!bundle || bundle.schema_version !== 2 || !Array.isArray(bundle.tasks)) {
