@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Tableau de bord minimaliste de suivi doctoral — Crédit scoring explicable et apprentissage fédéré pour les TPME marocaines." />
+  <title>Suivi de thèse · Crédit scoring &amp; FL (TPME Maroc)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('phd-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="eyebrow">
+          <span class="dot-live" aria-hidden="true"></span>
+          <span>Doctorat · Crédit scoring explicable &amp; apprentissage fédéré (TPME Maroc)</span>
+        </div>
+        <h1 id="page-title">Tableau de bord de suivi de thèse</h1>
+        <div class="meta-line">
+          <span id="meta-ref">Date de référence : —</span>
+          <span class="sep">·</span>
+          <span id="meta-sync">Synchronisation : —</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a id="btn-edit-excel" class="btn btn-subtle" href="https://github.com/iontask/phd-bouzit-dashboard/blob/main/data/Ph.d_Bouzit_CreditScoringTPME.xlsx" target="_blank" rel="noopener">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>Excel</span>
+        </a>
+        <a id="btn-actions" class="btn btn-subtle" href="https://github.com/iontask/phd-bouzit-dashboard/actions" target="_blank" rel="noopener">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span>Actions</span>
+        </a>
+        <button id="btn-print" class="btn btn-subtle" type="button" title="Imprimer ou exporter en PDF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span>Imprimer</span>
+        </button>
+        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Basculer thème clair/sombre" title="Clair / Sombre">
+          <svg id="icon-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Temporal Strip + Role Scope -->
+    <section class="control-strip">
+      <div class="time-track-card">
+        <div class="time-head">
+          <span class="time-label" id="time-label">Mois — / 36</span>
+          <span class="time-pct mono" id="time-pct">— %</span>
+        </div>
+        <div class="track" role="progressbar" aria-label="Temps écoulé de la thèse">
+          <div class="track-fill" id="time-bar" style="width: 0%"></div>
+        </div>
+        <div class="time-dates">
+          <span id="date-start">Début : —</span>
+          <span id="date-end">Soutenance : —</span>
+        </div>
+      </div>
+
+      <div class="scope-box" role="group" aria-label="Filtrer par responsable">
+        <button class="scope-btn active" data-scope="all" type="button">Global <span class="count" id="sc-all">0</span></button>
+        <button class="scope-btn" data-scope="Doctorante" type="button">Doctorante <span class="count" id="sc-doc">0</span></button>
+        <button class="scope-btn" data-scope="Encadrant" type="button">Encadrant <span class="count" id="sc-enc">0</span></button>
+      </div>
+    </section>
+
+    <!-- KPI Strip -->
+    <section class="kpi-grid" id="kpi-grid" aria-label="Indicateurs clés"></section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist" aria-label="Sections du tableau de bord">
+      <button class="tab active" data-tab="overview" role="tab" aria-selected="true" type="button">Vue d'ensemble</button>
+      <button class="tab" data-tab="deliverables" role="tab" aria-selected="false" type="button">Livrables <span class="tab-badge" id="tb-deliv">0</span></button>
+      <button class="tab" data-tab="publications" role="tab" aria-selected="false" type="button">Publications &amp; Comms <span class="tab-badge" id="tb-pubs">0</span></button>
+      <button class="tab" data-tab="ip" role="tab" aria-selected="false" type="button">Brevets &amp; Startups <span class="tab-badge" id="tb-ip">0</span></button>
+      <button class="tab" data-tab="risks" role="tab" aria-selected="false" type="button">Risques &amp; Réunions <span class="tab-badge" id="tb-risks">0</span></button>
+    </nav>
+
+    <!-- Main Panels -->
+    <main class="main-content">
+      <!-- 1. OVERVIEW -->
+      <section class="tab-panel active" id="panel-overview" role="tabpanel">
+        <div class="overview-grid">
+          <div class="card span-2">
+            <div class="card-head">
+              <h2>À traiter en priorité</h2>
+              <span class="muted mono" id="priority-count">—</span>
+            </div>
+            <div id="priority-list" class="priority-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Avancement par semestre</h2>
+              <span class="muted">Livrables &amp; articles</span>
+            </div>
+            <div id="semester-bars" class="bar-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Avancement par axe</h2>
+              <span class="muted" id="axis-scope-label">Global</span>
+            </div>
+            <div id="axis-bars" class="bar-list"></div>
+          </div>
+
+          <div class="card span-2" id="hygiene-card">
+            <div class="card-head">
+              <h2>Points de vigilance &amp; hygiène du classeur</h2>
+              <span class="muted mono" id="hygiene-count">—</span>
+            </div>
+            <div id="hygiene-list" class="alert-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. DELIVERABLES -->
+      <section class="tab-panel" id="panel-deliverables" role="tabpanel">
+        <div class="card">
+          <div class="filter-bar">
+            <input id="f-search" class="input search-input" type="search" placeholder="Rechercher (ID, mot-clé, axe)…" aria-label="Rechercher un livrable" />
+            <select id="f-semester" class="input" aria-label="Filtrer par semestre"><option value="">Tous semestres</option></select>
+            <select id="f-axe" class="input" aria-label="Filtrer par axe"><option value="">Tous axes</option></select>
+            <select id="f-alert" class="input" aria-label="Filtrer par alerte">
+              <option value="">Toutes alertes</option>
+              <option value="URGENT">Retards, bloqués &amp; imminents</option>
+              <option value="EN RETARD">En retard</option>
+              <option value="Imminent">Imminent</option>
+              <option value="BLOQUÉ">Bloqué</option>
+              <option value="Fait">Terminé</option>
+              <option value="OK">OK</option>
+            </select>
+            <button id="f-reset" class="btn btn-subtle" type="button">Réinitialiser</button>
+          </div>
+          <div class="table-meta"><span id="deliv-count">—</span></div>
+          <div id="deliv-container"></div>
+        </div>
+      </section>
+
+      <!-- 3. PUBLICATIONS & COMMS -->
+      <section class="tab-panel" id="panel-publications" role="tabpanel">
+        <div class="overview-grid">
+          <div class="card span-2">
+            <div class="card-head">
+              <h2>Pipeline des publications (Doctorante vs Encadrant)</h2>
+              <span class="muted">7 jumeaux · E7 post-thèse (M38)</span>
+            </div>
+            <div id="pub-pipeline" class="pipeline-grid"></div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-head">
+            <h2>Articles de revue (P1–P7 · E1–E7)</h2>
+            <span class="muted mono" id="pub-count">—</span>
+          </div>
+          <div id="pub-container"></div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-head">
+            <h2>Communications scientifiques (C01–C10)</h2>
+            <span class="muted mono" id="comm-count">—</span>
+          </div>
+          <div id="comm-container"></div>
+        </div>
+      </section>
+
+      <!-- 4. PATENTS & STARTUPS -->
+      <section class="tab-panel" id="panel-ip" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <h2>Portefeuille brevets &amp; règle d'or PI (Loi 17-97)</h2>
+            <span class="muted">Marge calculée sur la date effective de soumission</span>
+          </div>
+          <div id="patent-grid" class="item-grid"></div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-head">
+            <h2>Idées de startups &amp; valorisation (S1–S6)</h2>
+            <span class="muted">Revenu potentiel calculé après saisie clients/ARPU</span>
+          </div>
+          <div id="startup-grid" class="item-grid"></div>
+        </div>
+      </section>
+
+      <!-- 5. RISKS & MEETINGS -->
+      <section class="tab-panel" id="panel-risks" role="tabpanel">
+        <div class="overview-grid risks-layout">
+          <div class="card">
+            <div class="card-head">
+              <h2>Matrice 5×5 (Prob. × Impact)</h2>
+              <button id="risk-clear" class="link-btn" type="button" hidden>Tout afficher</button>
+            </div>
+            <div id="risk-matrix" class="risk-matrix"></div>
+            <div class="matrix-legend">
+              <span><i class="sw crit"></i>Critique (≥15)</span>
+              <span><i class="sw high"></i>Élevé (8–14)</span>
+              <span><i class="sw mod"></i>Modéré (4–7)</span>
+              <span><i class="sw low"></i>Faible (&lt;4)</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Registre des risques</h2>
+              <span class="muted mono" id="risk-count">—</span>
+            </div>
+            <div id="risk-container"></div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          <div class="card-head">
+            <h2>Journal des réunions &amp; actions</h2>
+            <span class="muted mono" id="meeting-count">—</span>
+          </div>
+          <div id="meeting-container"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Source unique : <code class="mono">data/Ph.d_Bouzit_CreditScoringTPME.xlsx</code></span>
+      <span>Actualisation automatique quotidienne (07:00 UTC) via GitHub Actions</span>
+    </footer>
+  </div>
+
+  <!-- Local file:// fallback generated alongside data.json -->
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

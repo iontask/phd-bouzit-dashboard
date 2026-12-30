@@ -1,0 +1,32 @@
+name: Validate Excel Workbook
+
+on:
+  pull_request:
+    paths:
+      - "data/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir openpyxl
+
+      - name: Run Excel validator
+        run: python scripts/validate_excel.py
+
+      - name: Dry-run dashboard build
+        run: python scripts/build_dashboard_data.py
