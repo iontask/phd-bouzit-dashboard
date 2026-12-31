@@ -29,6 +29,38 @@ Ce guide permet d'activer l'accès **100 % privé** (lecture et écriture réser
 
 *(La clé `apiKey` Firebase Web est conçue pour être publique : c'est `firebase/firestore.rules` + Google SSO qui assurent la sécurité côté serveur.)*
 
+## 4bis. Sécurité de la clé `apiKey` (alerte GitHub Secret Scanning)
+
+GitHub peut lever une alerte « Google API Key » sur `site/firebase-config.js`.
+**Ce n'est pas une fuite de secret au sens classique** : une clé Web Firebase est
+un identifiant client public par conception (elle identifie le projet, elle ne
+confère aucun droit d'accès). La sécurité réelle repose sur :
+
+1. les **règles Firestore** ([firebase/firestore.rules](firebase/firestore.rules)) qui n'autorisent
+   que les 2 e-mails vérifiés (lecture + écriture) ;
+2. les **domaines autorisés** d'Authentication (seul `iontask.github.io` peut initier Google SSO) ;
+3. la **restriction de la clé** dans Google Cloud (recommandé, à faire une fois) :
+   - Console : <https://console.cloud.google.com/apis/credentials?project=phd-agile-dashboard>
+   - Ouvrir la clé « Browser key (auto created by Firebase) » →
+     **Restrictions d'application → Références HTTP** → ajouter :
+     `https://iontask.github.io/*` (et `http://localhost:*` pour les tests locaux) ;
+   - **Restrictions d'API** : limiter aux API Firebase utilisées
+     (Identity Toolkit API, Firebase Installations API, Cloud Firestore API).
+4. *(Optionnel, renforcé)* **Firebase App Check** (reCAPTCHA v3) sur Auth + Firestore.
+
+**Résolution de l'alerte GitHub** (bouton *Resolve* sur la page de l'alerte) :
+- après restriction de la clé : choisir **« Won't fix »** ou **« Used in tests »**
+  en précisant *« Firebase Web API key, public by design, restricted to
+  https://iontask.github.io/* + Firestore rules limited to 2 authorized e-mails »* ;
+- si vous préférez une rotation complète : créer une **nouvelle** clé restreinte
+  dans Cloud Console, mettre à jour `site/firebase-config.js`, puis **supprimer
+  l'ancienne clé** et résoudre l'alerte comme **« Revoked »**.
+
+> Après une rotation, attention : GitHub peut bloquer le push contenant la
+> nouvelle clé (push protection). Le contournement se fait via le lien fourni
+> par GitHub (bypass réservé aux administrateurs du dépôt) ou en résolvant
+> l'alerte correspondante.
+
 ## 5. Importer vos données initiales (1 clic)
 1. Ouvrez https://iontask.github.io/phd-bouzit-dashboard/.
 2. Cliquez sur **Se connecter avec Google** et connectez-vous avec `t.med.amine@gmail.com` (ou `bouzitousmane@gmail.com`).

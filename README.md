@@ -5,6 +5,7 @@ Application web **minimaliste, responsive et privée**, hébergée sur **GitHub 
 - **Application en ligne** : https://iontask.github.io/phd-bouzit-dashboard/
 - **Guide d'activation Firebase (5 min)** : [FIREBASE_SETUP.md](FIREBASE_SETUP.md)
 - **Règles de sécurité serveur** : [firebase/firestore.rules](firebase/firestore.rules)
+- **Clé `apiKey` Firebase Web** : identifiant client public par conception (aucun droit d'accès) ; sécurité réelle = Firestore Rules + domaine autorisé `iontask.github.io` + clé restreinte par référence HTTP — voir [FIREBASE_SETUP.md § 4bis](FIREBASE_SETUP.md) pour la résolution d'une éventuelle alerte GitHub Secret Scanning.
 
 ## Fonctionnalités
 
