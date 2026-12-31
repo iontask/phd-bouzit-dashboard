@@ -203,8 +203,16 @@ function hoursMapByTask() {
   return map;
 }
 
+function activeTasks() {
+  return (state.data?.tasks || []).filter((t) => !t.archived);
+}
+
+function currentRole() {
+  return state.user?.role || "Doctorante";
+}
+
 function scopedTasks() {
-  const all = state.data?.tasks || [];
+  const all = activeTasks();
   if (state.scope === "all") return all;
   return all.filter((t) => t.owner === state.scope);
 }
@@ -317,7 +325,7 @@ function populateSemSelects() {
 function populatePointageTaskOptions() {
   const sel = $("pt-task");
   const prev = sel.value;
-  const tasks = [...(state.data?.tasks || [])].sort((a, b) => (a.order || 999) - (b.order || 999));
+  const tasks = [...activeTasks()].sort((a, b) => (a.order || 999) - (b.order || 999));
   sel.innerHTML = '<option value="">— Hors tâche spécifique —</option>' +
     tasks.map((t) => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.title.slice(0, 68))}</option>`).join("");
   if (prev) sel.value = prev;
@@ -385,12 +393,6 @@ function renderHeaderAndKPIs() {
     const effSub = pubMap[b.linked_pub];
     return effDep && effSub && diffDays(effSub, effDep) <= 0;
   }).length;
-
-  $("tb-kanban").textContent = sTasks.length;
-  $("tb-deliv").textContent = sTasks.length;
-  $("tb-hours").textContent = fmtHours(hoursAll);
-  $("tb-pubs").textContent = pubs.length + (state.data.communications || []).length;
-  $("tb-risks").textContent = critHighOpen;
 
   $("kpi-grid").innerHTML = [
     `<div class="kpi"><div class="kpi-label">Avancement</div><div class="kpi-value accent">${pctDone} %</div><div class="kpi-sub">${doneCount}/${sTasks.length} tâches · ${stDone}/${stTotal} sous-tâches</div></div>`,
@@ -1141,12 +1143,266 @@ function renderAll() {
   renderPublications();
   renderIPAndRisks();
   renderNotifBadgeAndFeed();
+  renderNavBadges();
+  renderAgenda();
+  renderFocus();
+  renderArchive();
+  renderActivityView();
   if (state.activeTaskId && !state.isNewTask && !$("task-drawer").hidden) {
     renderDrawerSubSections();
   }
   if (!$("notif-drawer").hidden && state.notifTab === "mobile" && !state.notifDirty) {
     populateNotifSettingsForm();
   }
+}
+
+/* ==================== SIDEBAR BADGES (dynamic) ==================== */
+function renderNavBadges() {
+  if (!state.data) return;
+  const sTasks = scopedTasks();
+  const openCols = new Set(["todo", "doing", "review", "blocked"]);
+  const kanbanActive = sTasks.filter((t) => openCols.has(t.kanban_col || "todo")).length;
+  const lateOrBlocked = sTasks.filter((t) => {
+    const al = taskAlert(t);
+    return al === "EN RETARD" || al === "BLOQUÉ";
+  }).length;
+  const role = currentRole();
+  const focusOpen = activeTasks().filter((t) => t.owner === role && (t.kanban_col || "todo") !== "done").length;
+  const archived = (state.data.tasks || []).filter((t) => t.archived).length;
+  const logs = state.data.time_logs || [];
+  const wStart = weekStartIso();
+  const hoursWeek = logs.filter((l) => (l.date || "") >= wStart).reduce((s, l) => s + (Number(l.hours) || 0), 0);
+  const pubs = (state.data.publications || []).length + (state.data.communications || []).length;
+  const risksOpen = (state.data.risks || []).filter((r) => (r.prob * r.impact) >= 8 && r.status !== "Clos").length;
+  const unread = unreadActivities().length;
+
+  const set = (id, val, warn) => {
+    const el = $(id);
+    if (!el) return;
+    if (!val) { el.hidden = true; el.textContent = "0"; return; }
+    el.hidden = false;
+    el.textContent = String(val);
+    el.classList.toggle("warn", !!warn);
+  };
+  set("nv-kanban", kanbanActive);
+  set("nv-agenda", lateOrBlocked, lateOrBlocked > 0);
+  set("nv-activity", unread, unread > 0);
+  set("nv-focus", focusOpen);
+  set("nv-archive", archived);
+  set("nv-pointage", fmtHours(hoursWeek));
+  set("nv-deliverables", sTasks.length);
+  set("nv-publications", pubs);
+  set("nv-ip", risksOpen, risksOpen > 0);
+}
+
+/* ==================== AGENDA / ECHEANCES ==================== */
+function renderAgenda() {
+  const c = $("agenda-container");
+  if (!c) return;
+  const tasks = scopedTasks().filter((t) => (t.kanban_col || "todo") !== "done" && taskEffectiveDate(t));
+  const late = [];
+  const week = [];
+  const month = [];
+  const later = [];
+  tasks.forEach((t) => {
+    const d = diffDays(taskEffectiveDate(t));
+    const al = taskAlert(t);
+    if (al === "EN RETARD" || al === "BLOQUÉ" || d < 0) late.push(t);
+    else if (d <= 7) week.push(t);
+    else if (d <= 30) month.push(t);
+    else later.push(t);
+  });
+  const sortDate = (a, b) => String(taskEffectiveDate(a)).localeCompare(String(taskEffectiveDate(b)));
+  late.sort(sortDate); week.sort(sortDate); month.sort(sortDate); later.sort(sortDate);
+
+  const rowHtml = (t) => {
+    const d = diffDays(taskEffectiveDate(t));
+    return `<div class="agenda-row" data-open-task="${esc(t.id)}" role="button" tabindex="0">
+      <span class="prio-dot ${esc(t.priority || "medium")}" title="Priorité ${esc(t.priority || "medium")}"></span>
+      <span class="badge neutral mono">${esc(t.id)}</span>
+      <span class="agenda-title">${esc(t.title)}</span>
+      ${ownerBadge(t.owner)}
+      <span class="agenda-due">${fmtDate(taskEffectiveDate(t))}</span>
+      <span class="badge ${d < 0 ? "danger" : d <= 7 ? "warn" : "neutral"}">${esc(fmtDaysLeft(d))}</span>
+    </div>`;
+  };
+  const group = (title, list, extra = "") => `
+    <div class="agenda-group">
+      <div class="agenda-head">${title} <span class="badge neutral">${list.length}</span>${extra}</div>
+      ${list.length ? list.map(rowHtml).join("") : '<div class="empty-state">Aucune tâche</div>'}
+    </div>`;
+
+  c.innerHTML =
+    group("En retard / bloquées", late, '<span class="badge danger">Action requise</span>') +
+    group("Cette semaine (≤ 7 j)", week) +
+    group("Ce mois-ci (≤ 30 j)", month) +
+    group("Plus tard", later);
+
+  bindOpenTaskRows(c);
+}
+
+function bindOpenTaskRows(container) {
+  container.querySelectorAll("[data-open-task]").forEach((el) => {
+    el.addEventListener("click", () => openTaskDrawer(el.dataset.openTask));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") openTaskDrawer(el.dataset.openTask); });
+  });
+}
+
+/* ==================== MES TACHES (FOCUS) ==================== */
+function renderFocus() {
+  const c = $("focus-list");
+  if (!c) return;
+  const role = currentRole();
+  const titleEl = $("focus-title");
+  if (titleEl) titleEl.textContent = `Mes tâches — ${role}`;
+  const mine = activeTasks().filter((t) => t.owner === role);
+  const open = mine.filter((t) => (t.kanban_col || "todo") !== "done");
+  const countEl = $("focus-count");
+  if (countEl) countEl.textContent = `${open.length} ouverte(s) / ${mine.length} au total`;
+  const prioOrder = { high: 0, medium: 1, low: 2 };
+  const sort = (a, b) =>
+    (prioOrder[a.priority || "medium"] - prioOrder[b.priority || "medium"]) ||
+    String(taskEffectiveDate(a) || "9999").localeCompare(String(taskEffectiveDate(b) || "9999"));
+
+  const doing = open.filter((t) => ["doing", "review"].includes(t.kanban_col || "todo")).sort(sort);
+  const blocked = open.filter((t) => (t.kanban_col || "todo") === "blocked").sort(sort);
+  const soon = open.filter((t) => (t.kanban_col || "todo") === "todo" && taskEffectiveDate(t) && diffDays(taskEffectiveDate(t)) <= 7).sort(sort);
+  const backlog = open.filter((t) => (t.kanban_col || "todo") === "todo" && !(taskEffectiveDate(t) && diffDays(taskEffectiveDate(t)) <= 7)).sort(sort);
+
+  const itemHtml = (t) => {
+    const d = taskEffectiveDate(t) ? diffDays(taskEffectiveDate(t)) : null;
+    const colLabel = (KANBAN_COLS.find((k) => k.key === (t.kanban_col || "todo")) || {}).label || "";
+    return `<div class="focus-item" data-open-task="${esc(t.id)}" role="button" tabindex="0">
+      <span class="prio-dot ${esc(t.priority || "medium")}" title="Priorité ${esc(t.priority || "medium")}"></span>
+      <span class="badge neutral mono">${esc(t.id)}</span>
+      <span class="focus-title">${esc(t.title)}</span>
+      <span class="focus-col">${esc(colLabel)}</span>
+      ${d != null ? `<span class="badge ${d < 0 ? "danger" : d <= 7 ? "warn" : "neutral"}">${esc(fmtDaysLeft(d))}</span>` : ""}
+      <button class="btn btn-subtle btn-xs" type="button" data-done-task="${esc(t.id)}" title="Marquer terminée">✓</button>
+    </div>`;
+  };
+  const group = (title, list) => `<div class="agenda-group">
+    <div class="agenda-head">${title} <span class="badge neutral">${list.length}</span></div>
+    ${list.length ? list.map(itemHtml).join("") : '<div class="empty-state">Rien ici 🎉</div>'}
+  </div>`;
+
+  c.innerHTML =
+    group("En cours & en revue", doing) +
+    group("Bloquées", blocked) +
+    group("À venir cette semaine", soon) +
+    group("Backlog", backlog);
+  bindOpenTaskRows(c);
+  c.querySelectorAll("[data-done-task]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await moveTaskToCol(btn.dataset.doneTask, "done");
+    });
+  });
+}
+
+/* ==================== ARCHIVE ==================== */
+function renderArchive() {
+  const c = $("archive-list");
+  if (!c) return;
+  const list = (state.data?.tasks || []).filter((t) => t.archived)
+    .sort((a, b) => String(b.archived_at || "").localeCompare(String(a.archived_at || "")));
+  c.innerHTML = list.length
+    ? list.map((t) => `<div class="archive-row">
+        <span class="badge neutral mono">${esc(t.id)}</span>
+        <span class="focus-title">${esc(t.title)}</span>
+        ${ownerBadge(t.owner)}
+        <span class="agenda-due">${t.archived_at ? `archivé le ${fmtDate(t.archived_at)}` : ""}</span>
+        <button class="btn btn-subtle btn-xs" type="button" data-restore-task="${esc(t.id)}">Restaurer</button>
+      </div>`).join("")
+    : '<div class="empty-state">Aucune tâche archivée. Utilisez le bouton « Archiver » dans le tiroir d\'une tâche.</div>';
+  c.querySelectorAll("[data-restore-task]").forEach((btn) => {
+    btn.addEventListener("click", () => toggleArchiveTask(btn.dataset.restoreTask, false));
+  });
+}
+
+async function toggleArchiveTask(taskId, archive) {
+  const t = (state.data.tasks || []).find((x) => x.id === taskId);
+  if (!t) return;
+  const updated = { ...t, archived: archive, archived_at: archive ? todayIso() : null };
+  try {
+    const saved = await state.store.saveTask(updated);
+    showToast(archive ? `Tâche ${saved.id} archivée.` : `Tâche ${saved.id} restaurée.`);
+    recordAndNotify({
+      event_group: "tasks",
+      action: archive ? "Tâche archivée" : "Tâche restaurée",
+      entity_type: "task",
+      entity_id: saved.id,
+      title: saved.title,
+    });
+    if (archive && !$("task-drawer").hidden) closeDrawer();
+    renderAll();
+  } catch (err) {
+    showToast("Erreur archivage : " + err.message, true);
+  }
+}
+
+/* ==================== HISTORIQUE D'ACTIVITE (page) ==================== */
+function activityItemHtml(a, email) {
+  const rb = Array.isArray(a.read_by) ? a.read_by : [];
+  const isUnread = a.actor_email !== email && !rb.includes(email);
+  const idChip = a.entity_id ? `<span class="badge neutral mono">${esc(a.entity_id)}</span>` : "";
+  const detail = [a.title, a.detail].filter(Boolean).join(" — ");
+  return `<div class="activity-item${isUnread ? " unread" : ""}" data-act-id="${esc(a.id)}" data-act-type="${esc(a.entity_type || "")}" data-act-entity="${esc(a.entity_id || "")}">
+    <div class="activity-top">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${ownerBadge(a.actor_role)}${idChip}</div>
+      <span class="activity-time">${esc(fmtRelativeTime(a.created_at))}</span>
+    </div>
+    <div class="activity-action">${esc(a.action || "Mise à jour")}</div>
+    ${detail ? `<div class="activity-detail">${esc(detail)}</div>` : ""}
+  </div>`;
+}
+
+function openActivityTarget(eType, eId) {
+  if (eType === "task" && eId && (state.data?.tasks || []).some((t) => t.id === eId)) openTaskDrawer(eId);
+  else if (eType === "pointage") activateTab("pointage");
+  else if (eType === "publication" || eType === "communication") activateTab("publications");
+  else if (["patent", "startup", "risk", "meeting"].includes(eType)) activateTab("ip");
+}
+
+function renderActivityView() {
+  const container = $("view-activity-list");
+  if (!container) return;
+  const list = [...(state.data?.activity_log || [])].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+  const email = state.user?.email || "";
+  if (!list.length) {
+    container.innerHTML = '<div class="empty-state">Aucune activité enregistrée.</div>';
+    return;
+  }
+  container.innerHTML = list.map((a) => activityItemHtml(a, email)).join("");
+  container.querySelectorAll(".activity-item").forEach((el) => {
+    el.addEventListener("click", async () => {
+      const actId = el.dataset.actId;
+      if (actId && email) await state.store.markActivityRead([actId], email);
+      openActivityTarget(el.dataset.actType, el.dataset.actEntity);
+    });
+  });
+}
+
+/* ==================== TASK DRAWER : HISTORY TIMELINE ==================== */
+function renderDrawerHistory() {
+  const t = (state.data?.tasks || []).find((x) => x.id === state.activeTaskId);
+  const c = $("history-list");
+  if (!c) return;
+  if (!t) { c.innerHTML = ""; $("d-hist-count").textContent = "0"; return; }
+  const hist = (state.data?.activity_log || [])
+    .filter((a) => a.entity_type === "task" && a.entity_id === t.id)
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""))
+    .slice(0, 30);
+  $("d-hist-count").textContent = String(hist.length);
+  c.innerHTML = hist.length
+    ? hist.map((h) => `<div class="history-item">
+        <div class="history-top">
+          ${ownerBadge(h.actor_role)}
+          <span class="history-action">${esc(h.action || "Mise à jour")}</span>
+          <span class="history-time">${esc(fmtRelativeTime(h.created_at))}</span>
+        </div>
+      </div>`).join("")
+    : '<div class="empty-state">Aucune modification enregistrée pour cette tâche.</div>';
 }
 
 /* ==================== TASK & SUBTASKS DRAWER ==================== */
@@ -1171,9 +1427,12 @@ function openNewTaskDrawer(defaultCol = "todo") {
   $("t-link").value = "";
   $("t-comment").value = "";
   $("btn-delete-task").hidden = true;
+  $("btn-archive-task").hidden = true;
   $("section-subtasks").hidden = true;
   $("section-quick-log").hidden = true;
   $("section-comments").hidden = true;
+  $("section-history").hidden = true;
+  $("history-list").innerHTML = "";
 
   $("drawer-backdrop").hidden = false;
   $("task-drawer").hidden = false;
@@ -1206,9 +1465,12 @@ function openTaskDrawer(taskId) {
   $("t-link").value = t.link || "";
   $("t-comment").value = t.comment || "";
   $("btn-delete-task").hidden = false;
+  $("btn-archive-task").hidden = false;
+  $("btn-archive-task").textContent = t.archived ? "Restaurer" : "Archiver";
   $("section-subtasks").hidden = false;
   $("section-quick-log").hidden = false;
   $("section-comments").hidden = false;
+  $("section-history").hidden = false;
 
   renderDrawerSubSections();
   $("drawer-backdrop").hidden = false;
@@ -1225,6 +1487,7 @@ function renderDrawerSubSections() {
   $("st-progress-label").textContent = `${done} / ${subs.length}`;
   $("st-progress-bar").style.width = `${pct}%`;
 
+  renderDrawerHistory();
   $("subtask-list").innerHTML = subs.length
     ? subs.map((s) => `<div class="subtask-item${s.done ? " done" : ""}">
         <input type="checkbox" data-toggle-st="${esc(s.id)}" ${s.done ? "checked" : ""} />
@@ -1463,20 +1726,7 @@ function renderNotifBadgeAndFeed() {
     return;
   }
 
-  container.innerHTML = list.map((a) => {
-    const rb = Array.isArray(a.read_by) ? a.read_by : [];
-    const isUnread = a.actor_email !== email && !rb.includes(email);
-    const idChip = a.entity_id ? `<span class="badge neutral mono">${esc(a.entity_id)}</span>` : "";
-    const detail = [a.title, a.detail].filter(Boolean).join(" — ");
-    return `<div class="activity-item${isUnread ? " unread" : ""}" data-act-id="${esc(a.id)}" data-act-type="${esc(a.entity_type || "")}" data-act-entity="${esc(a.entity_id || "")}">
-      <div class="activity-top">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${ownerBadge(a.actor_role)}${idChip}</div>
-        <span class="activity-time">${esc(fmtRelativeTime(a.created_at))}</span>
-      </div>
-      <div class="activity-action">${esc(a.action || "Mise à jour")}</div>
-      ${detail ? `<div class="activity-detail">${esc(detail)}</div>` : ""}
-    </div>`;
-  }).join("");
+  container.innerHTML = list.map((a) => activityItemHtml(a, email)).join("");
 
   container.querySelectorAll(".activity-item").forEach((el) => {
     el.addEventListener("click", async () => {
@@ -1588,17 +1838,34 @@ function closeNotifDrawer() {
   state.notifDirty = false;
 }
 
-/* ==================== TAB SWITCHING ==================== */
+/* ==================== VIEW SWITCHING (dynamic sidebar) ==================== */
+const VIEWS = {
+  overview: "Vue d'ensemble",
+  agenda: "Échéances & agenda",
+  activity: "Historique d'activité",
+  kanban: "Tableau Kanban",
+  focus: "Mes tâches",
+  archive: "Archive des tâches",
+  pointage: "Pointage & suivi du temps",
+  deliverables: "Livrables de la thèse",
+  publications: "Publications & communications",
+  ip: "Valorisation : brevets, startups & risques",
+};
+
 function activateTab(tabKey) {
+  if (!document.getElementById(`panel-${tabKey}`)) return;
   state.tab = tabKey;
-  document.querySelectorAll(".tab").forEach((t) => {
-    const on = t.dataset.tab === tabKey;
-    t.classList.toggle("active", on);
-    t.setAttribute("aria-selected", on ? "true" : "false");
+  document.querySelectorAll(".nav-item").forEach((t) => {
+    t.classList.toggle("active", t.dataset.view === tabKey);
   });
   document.querySelectorAll(".tab-panel").forEach((p) => {
     p.classList.toggle("active", p.id === `panel-${tabKey}`);
   });
+  if (VIEWS[tabKey]) $("page-title").textContent = VIEWS[tabKey];
+  // Close the mobile sidebar after navigation
+  $("sidebar").classList.remove("open");
+  $("sidebar-backdrop").hidden = true;
+  window.scrollTo(0, 0);
 }
 
 /* ==================== EVENT BINDINGS ==================== */
@@ -1686,11 +1953,51 @@ function bindUIEvents() {
     });
   });
 
-  // Tabs
-  document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => activateTab(tab.dataset.tab));
+  // Dynamic sidebar navigation
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.view));
   });
   $("btn-goto-pointage").addEventListener("click", () => activateTab("pointage"));
+
+  // Sidebar groups (foldable sections)
+  document.querySelectorAll(".sb-group-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = btn.closest(".sb-group");
+      const collapsed = g.classList.toggle("collapsed");
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      persistSidebarGroups();
+    });
+  });
+  $("btn-sb-collapse").addEventListener("click", () => {
+    const rail = $("sidebar").classList.toggle("rail");
+    $("btn-sb-collapse").textContent = rail ? "»" : "«";
+    try { localStorage.setItem("phd-sidebar-rail", rail ? "1" : "0"); } catch (_e) {}
+  });
+  $("btn-sidebar").addEventListener("click", () => {
+    $("sidebar").classList.add("open");
+    $("sidebar-backdrop").hidden = false;
+  });
+  $("sidebar-backdrop").addEventListener("click", () => {
+    $("sidebar").classList.remove("open");
+    $("sidebar-backdrop").hidden = true;
+  });
+
+  // Command palette (Ctrl+K)
+  $("btn-palette").addEventListener("click", openPalette);
+  $("palette-backdrop").addEventListener("mousedown", (e) => {
+    if (e.target === $("palette-backdrop")) closePalette();
+  });
+  $("palette-input").addEventListener("input", () => {
+    filterPalette($("palette-input").value);
+    renderPalette();
+  });
+
+  // Archive from the task drawer
+  $("btn-archive-task").addEventListener("click", () => {
+    if (!state.activeTaskId) return;
+    const t = (state.data.tasks || []).find((x) => x.id === state.activeTaskId);
+    if (t) toggleArchiveTask(t.id, !t.archived);
+  });
 
   // Kanban filters
   $("k-axe").addEventListener("change", renderKanban);
@@ -2027,12 +2334,185 @@ function bindUIEvents() {
   $("modal-close").addEventListener("click", closeModal);
   $("modal-backdrop").addEventListener("click", closeModal);
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "k") {
+      e.preventDefault();
+      if (paletteState.open) closePalette();
+      else openPalette();
+      return;
+    }
+    if (paletteState.open) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        paletteState.sel = Math.min(paletteState.filtered.length - 1, paletteState.sel + 1);
+        renderPalette();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        paletteState.sel = Math.max(0, paletteState.sel - 1);
+        renderPalette();
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        activatePaletteItem(paletteState.sel);
+        return;
+      }
+      if (e.key === "Escape") {
+        closePalette();
+        return;
+      }
+      return;
+    }
     if (e.key === "Escape") {
       if (!$("modal-box").hidden) closeModal();
       else if (!$("notif-drawer").hidden) closeNotifDrawer();
       else if (!$("task-drawer").hidden) closeDrawer();
+      else if (!$("sidebar").classList.contains("open")) {
+        // nothing
+      } else {
+        $("sidebar").classList.remove("open");
+        $("sidebar-backdrop").hidden = true;
+      }
     }
   });
+}
+
+/* ==================== SIDEBAR PREFERENCES ==================== */
+function persistSidebarGroups() {
+  try {
+    const collapsed = [...document.querySelectorAll(".sb-group.collapsed")].map((g) => g.dataset.group);
+    localStorage.setItem("phd-sidebar-groups", JSON.stringify(collapsed));
+  } catch (_e) {}
+}
+
+function restoreSidebarPrefs() {
+  try {
+    if (localStorage.getItem("phd-sidebar-rail") === "1") {
+      $("sidebar").classList.add("rail");
+      $("btn-sb-collapse").textContent = "»";
+    }
+    const collapsed = JSON.parse(localStorage.getItem("phd-sidebar-groups") || "[]");
+    (collapsed || []).forEach((g) => {
+      const el = document.querySelector(`.sb-group[data-group="${g}"]`);
+      if (el) {
+        el.classList.add("collapsed");
+        const t = el.querySelector(".sb-group-toggle");
+        if (t) t.setAttribute("aria-expanded", "false");
+      }
+    });
+  } catch (_e) {}
+}
+
+/* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
+const paletteState = { open: false, items: [], filtered: [], sel: 0 };
+
+function buildPaletteItems() {
+  const items = [];
+  Object.entries(VIEWS).forEach(([key, label]) => {
+    items.push({ group: "Navigation", id: key, label, hint: "Aller à", type: "view", key });
+  });
+  items.push({ group: "Actions", id: "+T", label: "Nouvelle tâche", hint: "Créer", type: "action", action: "new-task" });
+  activeTasks().forEach((t) => {
+    items.push({ group: "Tâches", id: t.id, label: `${t.id} — ${t.title}`, hint: t.owner, type: "task", key: t.id });
+  });
+  (state.data?.publications || []).forEach((p) => {
+    items.push({ group: "Publications", id: p.id, label: `${p.id} — ${String(p.title || "").slice(0, 90)}`, hint: p.status || "", type: "pub" });
+  });
+  (state.data?.communications || []).forEach((cm) => {
+    items.push({ group: "Communications", id: cm.id, label: `${cm.id} — ${String(cm.title || "").slice(0, 90)}`, hint: cm.status || "", type: "comm" });
+  });
+  (state.data?.patents || []).forEach((b) => {
+    items.push({ group: "Brevets", id: b.id, label: `${b.id} — ${String(b.title || "").slice(0, 90)}`, hint: b.status || "", type: "patent" });
+  });
+  (state.data?.startups || []).forEach((s) => {
+    items.push({ group: "Startups", id: s.id, label: `${s.id} — ${String(s.title || "").slice(0, 90)}`, hint: s.stage || "", type: "startup" });
+  });
+  (state.data?.risks || []).forEach((r) => {
+    items.push({ group: "Risques", id: r.id, label: `${r.id} — ${String(r.title || "").slice(0, 90)}`, hint: r.status || "", type: "risk" });
+  });
+  (state.data?.meetings || []).forEach((mt) => {
+    items.push({ group: "Réunions", id: mt.id, label: `${mt.id} — ${String(mt.topic || "").slice(0, 90)}`, hint: mt.date || "", type: "meeting" });
+  });
+  return items;
+}
+
+function filterPalette(q) {
+  const words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+  let items = paletteState.items;
+  if (words.length) {
+    items = items.filter((it) =>
+      words.every((w) =>
+        String(it.label).toLowerCase().includes(w) || String(it.id).toLowerCase().includes(w)
+      )
+    );
+  }
+  const capPerGroup = words.length ? 100 : 8;
+  const counts = {};
+  paletteState.filtered = items.filter((it) => {
+    counts[it.group] = (counts[it.group] || 0) + 1;
+    return counts[it.group] <= capPerGroup;
+  });
+  paletteState.sel = 0;
+}
+
+function renderPalette() {
+  const c = $("palette-results");
+  if (!c) return;
+  const q = $("palette-input").value.trim();
+  if (!paletteState.filtered.length) {
+    c.innerHTML = `<div class="palette-empty">Aucun résultat pour « ${esc(q)} »</div>`;
+    return;
+  }
+  let lastGroup = "";
+  c.innerHTML = paletteState.filtered.map((it, i) => {
+    const gh = it.group !== lastGroup ? `<div class="palette-group">${esc(it.group)}</div>` : "";
+    lastGroup = it.group;
+    return `${gh}<button class="palette-item${i === paletteState.sel ? " sel" : ""}" data-pi="${i}" type="button">
+      <span class="pi-id">${esc(it.id)}</span>
+      <span class="pi-label">${esc(it.label)}</span>
+      <span class="pi-hint">${esc(it.hint || "")}</span>
+    </button>`;
+  }).join("");
+  c.querySelectorAll(".palette-item").forEach((el) => {
+    el.addEventListener("click", () => activatePaletteItem(Number(el.dataset.pi)));
+    el.addEventListener("mousemove", () => {
+      const i = Number(el.dataset.pi);
+      if (i !== paletteState.sel) {
+        paletteState.sel = i;
+        renderPalette();
+      }
+    });
+  });
+  const selEl = c.querySelector(".palette-item.sel");
+  if (selEl) selEl.scrollIntoView({ block: "nearest" });
+}
+
+function activatePaletteItem(i) {
+  const it = paletteState.filtered[i];
+  if (!it) return;
+  closePalette();
+  if (it.type === "view") activateTab(it.key);
+  else if (it.type === "task") openTaskDrawer(it.key);
+  else if (it.type === "action" && it.action === "new-task") openNewTaskDrawer("todo");
+  else if (it.type === "pub" || it.type === "comm") activateTab("publications");
+  else if (it.type === "meeting") activateTab("ip");
+  else if (["patent", "startup", "risk"].includes(it.type)) activateTab("ip");
+}
+
+function openPalette() {
+  paletteState.items = buildPaletteItems();
+  $("palette-input").value = "";
+  filterPalette("");
+  renderPalette();
+  $("palette-backdrop").hidden = false;
+  paletteState.open = true;
+  $("palette-input").focus();
+}
+
+function closePalette() {
+  $("palette-backdrop").hidden = true;
+  paletteState.open = false;
 }
 
 /* ==================== BOOTSTRAP ==================== */
@@ -2077,7 +2557,7 @@ function startDemoMode(params) {
   state.store = createDemoStore(storeCallbacks);
   state.store.init().then(() => {
     const reqTab = params?.get?.("tab");
-    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip"].includes(reqTab)) {
+    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip", "agenda", "focus", "archive", "activity"].includes(reqTab)) {
       activateTab(reqTab);
     }
     const reqTask = params?.get?.("openTask");
@@ -2088,6 +2568,7 @@ function startDemoMode(params) {
 }
 
 async function boot() {
+  restoreSidebarPrefs();
   bindUIEvents();
   registerServiceWorker();
   const params = new URLSearchParams(window.location.search);

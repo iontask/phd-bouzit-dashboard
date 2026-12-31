@@ -10,6 +10,8 @@ Application web **minimaliste, responsive et privée**, hébergée sur **GitHub 
 ## Fonctionnalités
 
 - **Accès strictement privé** : lecture et écriture bloquées côté serveur via Cloud Firestore Security Rules (`email_verified == true` + liste blanche de 2 comptes Gmail).
+- **Sidebar dynamique (inspirée d'OpenBoard)** : navigation groupée et repliable (*Pilotage · Agile · Suivi · Valorisation*), badges de comptage en temps réel, mode rail icon-only (Ctrl+B) sur bureau et tiroir off-canvas sur mobile, préférences mémorisées.
+- **Éléments de gestion de projet** : vues *Échéances* (retard / semaine / mois / plus tard), *Mes tâches* (focus par rôle), *Archive* (restauration en un clic, historique conservé), *Historique d'activité* pleine page, frise *Historique des modifications* dans le tiroir tâche, et **palette de commandes Ctrl+K** (recherche globale tâches/publications/brevets/risques + actions rapides).
 - **Tableau Kanban agile** : 5 colonnes (*À faire, En cours, En revue, Bloqué, Terminé*), filtrage par semestre/axe/recherche, glisser-déposer bureau et sélecteur rapide mobile.
 - **Tâches & sous-tâches** : tiroir latéral éditable avec gestion complète des sous-tâches, calcul automatique du `%` d'avancement, liens et fil de commentaires en temps réel.
 - **Pointage (heures & suivi)** : saisie rapide liée aux tâches, puces `+0,5 h / +1 h / +2 h / +4 h`, tableaux de bord hebdo/mensuel/axe/catégorie et historique filtrable.
