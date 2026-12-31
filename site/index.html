@@ -124,6 +124,10 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="15" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="10" y2="18"/></svg>
               <span class="nav-label">Gantt</span>
             </button>
+            <button class="nav-item" data-view="timeline" type="button" title="Timeline semestrielle — jalons &amp; articles">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span class="nav-label">Timeline</span>
+            </button>
             <button class="nav-item" data-view="activity" type="button" title="Historique d'activité">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               <span class="nav-label">Historique</span>
@@ -232,14 +236,6 @@
       </div>
 
       <div class="actions">
-        <div id="user-pill" class="user-pill" title="Compte connecté">
-          <span id="user-initials" class="user-avatar">—</span>
-          <span class="user-meta">
-            <strong id="user-role">—</strong>
-            <span id="user-email">—</span>
-          </span>
-        </div>
-
         <input id="seed-file-input" type="file" accept=".json,application/json" hidden />
         <button id="btn-import-seed" class="btn btn-subtle" type="button" title="Importer le fichier local phd_seed_initial.json">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -520,6 +516,40 @@
             <span><i style="background:linear-gradient(to right, transparent 40%, rgba(255,255,255,.5) 40%)"></i>Remplissage = avancement</span>
           </div>
         </div>
+      </section>
+
+      <!-- 3b4. TIMELINE SEMESTRIELLE -->
+      <section class="tab-panel" id="panel-timeline" role="tabpanel">
+        <div class="card tl-hero">
+          <div class="card-head">
+            <div>
+              <h2>Timeline semestrielle — Soutenance &amp; Articles</h2>
+              <span class="muted" id="tl-summary">—</span>
+            </div>
+            <div class="tl-hero-actions">
+              <span id="tl-defense-countdown" class="badge info mono">Soutenance M36</span>
+              <button id="btn-new-milestone" class="btn btn-primary btn-xs" type="button">+ Nouveau jalon</button>
+            </div>
+          </div>
+
+          <div class="tl-toolbar">
+            <select id="tl-author" class="input input-xs" aria-label="Filtrer par auteur / responsable">
+              <option value="all">Tous (Doctorante &amp; Encadrant)</option>
+              <option value="Doctorante">Doctorante</option>
+              <option value="Encadrant">Encadrant</option>
+            </select>
+            <div class="tl-toggles">
+              <label class="inline-check"><input id="tl-show-milestones" type="checkbox" checked /><span>Jalons &amp; soutenance</span></label>
+              <label class="inline-check"><input id="tl-show-articles" type="checkbox" checked /><span>Livraison d'articles</span></label>
+              <label class="inline-check"><input id="tl-show-chapters" type="checkbox" checked /><span>Chapitres</span></label>
+              <label class="inline-check"><input id="tl-show-ip" type="checkbox" /><span>Brevets &amp; comms</span></label>
+            </div>
+          </div>
+
+          <div id="tl-stepper" class="tl-stepper" aria-label="Progression par semestre"></div>
+        </div>
+
+        <div id="tl-roadmap" class="tl-roadmap mt"></div>
       </section>
 
       <!-- 3c. MES TACHES (FOCUS) -->

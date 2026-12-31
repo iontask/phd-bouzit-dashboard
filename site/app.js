@@ -53,6 +53,7 @@ const state = {
   riskCell: null,
   activeTaskId: null,
   isNewTask: false,
+  newTaskType: "Tâche",
   draggedTaskId: null,
   notifTab: "activity",
   notifDirty: false,
@@ -1148,6 +1149,7 @@ function renderAll() {
   renderAgenda();
   renderCalendar();
   renderGantt();
+  renderTimeline();
   renderFocus();
   renderArchive();
   renderActivityView();
@@ -1465,6 +1467,296 @@ function renderGantt() {
   });
 }
 
+/* ==================== TIMELINE SEMESTRIELLE ==================== */
+function classifyTimelineTask(t) {
+  const title = String(t?.title || "");
+  const type = String(t?.type || "");
+  if (/soutenance|pré-soutenance|jury|dépôt du manuscrit/i.test(title)) return "defense";
+  if (type === "Chapitre de thèse" || /\bchapitre|manuscrit\b/i.test(title)) return "chapter";
+  if (type === "Jalon" || /bilan\s+(semestriel|annuel)|comité de suivi|point d'étape/i.test(title)) return "milestone";
+  return null;
+}
+
+function semFromDateOrMonth(item, startDate, dur) {
+  if (item.semester) return item.semester;
+  if (item.month != null && !Number.isNaN(Number(item.month))) {
+    const mn = Number(item.month);
+    return mn > dur ? "Post-thèse" : `S${Math.max(1, Math.min(Math.ceil(dur / 6), Math.ceil(mn / 6)))}`;
+  }
+  const d = item.real_date || item.planned_date || item.event_date || item.cfp_date || item.indicative_date;
+  if (d && startDate) {
+    const info = thesisMonthInfo(d);
+    if (info) return info.semester;
+    if (parseIsoDate(d) > parseIsoDate(addMonthsIso(startDate, dur))) return "Post-thèse";
+  }
+  return "S1";
+}
+
+function renderTimeline() {
+  const stepper = $("tl-stepper");
+  const roadmap = $("tl-roadmap");
+  if (!stepper || !roadmap) return;
+
+  const meta = state.data?.meta || {};
+  const start = meta.start_date || todayIso();
+  const dur = Number(meta.duration_months || 36);
+  const endIso = meta.end_date || addMonthsIso(start, dur);
+  const today = todayIso();
+  const semCount = Math.ceil(dur / 6);
+
+  const authorFilter = $("tl-author")?.value || "all";
+  const showMilestones = $("tl-show-milestones") ? $("tl-show-milestones").checked : true;
+  const showArticles = $("tl-show-articles") ? $("tl-show-articles").checked : true;
+  const showChapters = $("tl-show-chapters") ? $("tl-show-chapters").checked : true;
+  const showIp = Boolean($("tl-show-ip")?.checked);
+
+  const tasks = activeTasks();
+  const pubs = (state.data?.publications || []).filter((p) => authorFilter === "all" || p.first_author === authorFilter);
+  const patents = state.data?.patents || [];
+  const comms = (state.data?.communications || []).filter((c) => authorFilter === "all" || c.first_author === authorFilter);
+
+  const pubDateMap = Object.fromEntries((state.data?.publications || []).map((p) => [p.id, p.real_date || p.planned_date]));
+  const patentsByPub = {};
+  patents.forEach((b) => {
+    if (b.linked_pub) {
+      (patentsByPub[b.linked_pub] = patentsByPub[b.linked_pub] || []).push(b);
+    }
+  });
+
+  // Countdown badge & summary stats
+  const daysToDef = diffDays(endIso, today);
+  const cdEl = $("tl-defense-countdown");
+  if (cdEl) {
+    const monthsLeft = daysToDef != null ? Math.max(0, daysToDef / 30.4375) : null;
+    cdEl.className = `badge mono ${daysToDef != null && daysToDef < 90 ? "danger" : (daysToDef != null && daysToDef < 270 ? "warn" : "info")}`;
+    cdEl.textContent = daysToDef != null
+      ? `Soutenance M${dur} · ${fmtDate(endIso)} (${daysToDef >= 0 ? `J−${daysToDef} · ~${monthsLeft.toFixed(0)} mois` : `dépassée de ${Math.abs(daysToDef)} j`})`
+      : `Soutenance M${dur}`;
+  }
+
+  const allMilestones = tasks.filter((t) => {
+    const cls = classifyTimelineTask(t);
+    return cls === "defense" || cls === "milestone";
+  });
+  const doneMilestones = allMilestones.filter((t) => t.kanban_col === "done").length;
+  const submittedPubs = pubs.filter((p) => SUBMITTED_PLUS.has(p.status)).length;
+  const sumEl = $("tl-summary");
+  if (sumEl) {
+    sumEl.textContent = `${submittedPubs}/${pubs.length} article(s) soumis+ · ${doneMilestones}/${allMilestones.length} jalon(s) validés`;
+  }
+
+  // Build semester buckets
+  const semKeys = [];
+  for (let i = 1; i <= semCount; i++) semKeys.push(`S${i}`);
+  const hasPost = pubs.some((p) => semFromDateOrMonth(p, start, dur) === "Post-thèse")
+    || tasks.some((t) => semFromDateOrMonth(t, start, dur) === "Post-thèse")
+    || comms.some((c) => semFromDateOrMonth(c, start, dur) === "Post-thèse")
+    || patents.some((b) => semFromDateOrMonth(b, start, dur) === "Post-thèse");
+  if (hasPost) semKeys.push("Post-thèse");
+
+  const curInfo = thesisMonthInfo(today);
+  const curSem = curInfo?.semester || (parseIsoDate(today) > parseIsoDate(endIso) ? "Post-thèse" : "");
+
+  const fmtMonthYear = (iso) => {
+    if (!iso) return "—";
+    const mi = Number(iso.slice(5, 7)) - 1;
+    return `${FR_MONTHS_SHORT[mi] || ""} ${iso.slice(0, 4)}`;
+  };
+
+  const buckets = semKeys.map((sem, idx) => {
+    const isPost = sem === "Post-thèse";
+    const mStart = isPost ? dur + 1 : idx * 6 + 1;
+    const mEnd = isPost ? null : Math.min(dur, (idx + 1) * 6);
+    const dStart = isPost ? endIso : addMonthsIso(start, idx * 6);
+    const dEnd = isPost ? null : addMonthsIso(start, Math.min(dur, (idx + 1) * 6) - 1);
+    const semTasks = tasks.filter((t) => semFromDateOrMonth(t, start, dur) === sem);
+    const semDone = semTasks.filter((t) => t.kanban_col === "done").length;
+    const semPct = semTasks.length ? Math.round((semDone / semTasks.length) * 100) : 0;
+
+    const msItems = semTasks
+      .filter((t) => authorFilter === "all" || t.owner === authorFilter)
+      .map((t) => ({ task: t, kind: classifyTimelineTask(t) }))
+      .filter((x) => {
+        if (!x.kind) return false;
+        if (x.kind === "chapter") return showChapters;
+        return showMilestones;
+      })
+      .sort((a, b) => (a.task.month || 999) - (b.task.month || 999) || String(taskEffectiveDate(a.task) || "9999").localeCompare(String(taskEffectiveDate(b.task) || "9999")));
+
+    const semPubs = showArticles
+      ? pubs.filter((p) => semFromDateOrMonth(p, start, dur) === sem).sort((a, b) => (a.month || 999) - (b.month || 999))
+      : [];
+    const semPatents = showIp
+      ? patents.filter((b) => semFromDateOrMonth(b, start, dur) === sem).sort((a, b) => (a.month || 999) - (b.month || 999))
+      : [];
+    const semComms = showIp
+      ? comms.filter((c) => semFromDateOrMonth(c, start, dur) === sem).sort((a, b) => (a.month || 999) - (b.month || 999))
+      : [];
+
+    const stateCls = isPost ? "future" : (sem === curSem ? "current" : (parseIsoDate(addMonthsIso(start, (idx + 1) * 6)) <= parseIsoDate(today) ? "past" : "future"));
+    return { sem, isPost, mStart, mEnd, dStart, dEnd, semTasks, semDone, semPct, msItems, semPubs, semPatents, semComms, stateCls };
+  });
+
+  // Render stepper
+  stepper.innerHTML = buckets.map((b) => {
+    const rangeTxt = b.isPost ? `> M${dur}` : `${fmtMonthYear(b.dStart)} → ${fmtMonthYear(b.dEnd)}`;
+    return `<button type="button" class="tl-step ${b.stateCls}" data-jump-sem="${esc(b.sem)}">
+      <div class="tl-step-top">
+        <span class="tl-step-sem">${esc(b.sem)}</span>
+        <span class="tl-step-pct">${b.isPost ? "Suivi" : `${b.semPct} %`}</span>
+      </div>
+      <div class="tl-step-dates">${esc(rangeTxt)}</div>
+      <div class="tl-step-meta">
+        <span>${b.semPubs.length} art.</span>
+        <span>·</span>
+        <span>${b.msItems.length} jal.</span>
+      </div>
+    </button>`;
+  }).join("");
+
+  stepper.querySelectorAll("[data-jump-sem]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(`tl-sem-${btn.dataset.jumpSem}`);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  // Render roadmap cards
+  roadmap.innerHTML = buckets.map((b) => {
+    const cardCls = b.isPost ? "post-sem" : (b.stateCls === "current" ? "current-sem" : (b.stateCls === "past" ? "past-sem" : ""));
+    const monthSpan = b.isPost ? `Au-delà de M${dur}` : `M${b.mStart}–M${b.mEnd} · ${fmtMonthYear(b.dStart)} → ${fmtMonthYear(b.dEnd)}`;
+    const activeChip = b.stateCls === "current" ? '<span class="badge info">Semestre en cours</span>' : (b.stateCls === "past" ? '<span class="badge ok">Écoulé</span>' : "");
+
+    const hasDefenseTask = b.msItems.some((x) => x.kind === "defense");
+    let msHtml = b.msItems.map(({ task: t, kind }) => {
+      const eff = taskEffectiveDate(t);
+      const al = taskAlert(t);
+      const kindBadge = kind === "defense"
+        ? '<span class="badge danger">Soutenance</span>'
+        : (kind === "chapter" ? '<span class="badge warn">Chapitre</span>' : '<span class="badge info">Jalon</span>');
+      return `<div class="tl-item is-${kind}" data-tl-task="${esc(t.id)}" role="button" tabindex="0">
+        <div class="tl-item-top">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="tl-item-id">${esc(t.id)}${t.month ? ` · M${t.month}` : ""}</span>
+            ${kindBadge}
+          </div>
+          <span class="badge ${alertBadgeClass(al)}">${esc(al === "Fait" ? "Validé" : (KANBAN_TO_STATUS[t.kanban_col] || t.status))}</span>
+        </div>
+        <div class="tl-item-title">${esc(t.title)}</div>
+        <div class="tl-item-meta">
+          ${ownerBadge(t.owner)}
+          <span>Échéance : ${fmtDate(eff)}</span>
+          ${t.progress_pct ? `<span class="mono">${t.progress_pct} %</span>` : ""}
+        </div>
+      </div>`;
+    }).join("");
+
+    if (!b.isPost && b.sem === `S${semCount}` && showMilestones && !hasDefenseTask) {
+      msHtml += `<div class="tl-item is-defense is-synthetic">
+        <div class="tl-item-top">
+          <span class="tl-item-id">M${dur}</span>
+          <span class="badge danger">Cible thèse</span>
+        </div>
+        <div class="tl-item-title">Soutenance de thèse (jalon cible)</div>
+        <div class="tl-item-meta"><span>Date prévue : ${fmtDate(endIso)}</span></div>
+      </div>`;
+    }
+
+    let pubsHtml = b.semPubs.map((p) => {
+      const eff = p.real_date || p.planned_date;
+      const stCls = SUBMITTED_PLUS.has(p.status) ? "ok" : (p.status === "Rejeté" ? "danger" : (p.status === "Prêt à soumettre" ? "warn" : "neutral"));
+      const linkedPats = patentsByPub[p.id] || [];
+      const piChips = linkedPats.map((pt) => {
+        const dep = pt.real_date || pt.planned_date;
+        const margin = (dep && eff) ? diffDays(eff, dep) : null;
+        const mCls = margin == null ? "warn" : (margin <= 0 ? "danger" : (margin < 60 ? "warn" : "ok"));
+        return `<span class="tl-pi-chip ${mCls}" title="Marge dépôt priorité avant soumission">PI ${esc(pt.id)}${margin != null ? ` · ${margin >= 0 ? "+" : ""}${margin} j` : ""}</span>`;
+      }).join("");
+      return `<div class="tl-item is-pub" data-tl-pub="${esc(p.id)}" role="button" tabindex="0">
+        <div class="tl-item-top">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="tl-item-id">${esc(p.id)}${p.month ? ` · M${p.month}` : ""}</span>
+            ${ownerBadge(p.first_author)}
+            ${p.quartile ? `<span class="badge neutral mono">${esc(p.quartile)}</span>` : ""}
+          </div>
+          <span class="badge ${stCls}">${esc(p.status)}</span>
+        </div>
+        <div class="tl-item-title">${esc(p.title)}</div>
+        <div class="tl-item-meta">
+          <span>Cible : ${fmtDate(eff)}</span>
+          ${p.venues ? `<span>· ${esc(p.venues)}</span>` : ""}
+          ${piChips}
+        </div>
+      </div>`;
+    }).join("");
+
+    const ipHtml = [
+      ...b.semPatents.map((pt) => `<div class="tl-item is-ip" data-tl-nav="ip" role="button" tabindex="0">
+        <div class="tl-item-top">
+          <span class="tl-item-id">${esc(pt.id)}${pt.month ? ` · M${pt.month}` : ""} · Brevet</span>
+          <span class="badge ${PATENT_FILED.has(pt.status) ? "ok" : "neutral"}">${esc(pt.status)}</span>
+        </div>
+        <div class="tl-item-title">${esc(pt.title)}</div>
+        <div class="tl-item-meta"><span>Lié à ${esc(pt.linked_pub || "—")}</span><span>· Dépôt : ${fmtDate(pt.real_date || pt.planned_date)}</span></div>
+      </div>`),
+      ...b.semComms.map((cm) => `<div class="tl-item is-ip" data-tl-nav="publications" role="button" tabindex="0">
+        <div class="tl-item-top">
+          <span class="tl-item-id">${esc(cm.id)}${cm.month ? ` · M${cm.month}` : ""} · Comm.</span>
+          <span class="badge ${COMM_ACTIVE.has(cm.status) ? "ok" : "neutral"}">${esc(cm.status)}</span>
+        </div>
+        <div class="tl-item-title">${esc(cm.title)}</div>
+        <div class="tl-item-meta">${ownerBadge(cm.first_author)}<span>${esc(cm.event || "")}</span></div>
+      </div>`),
+    ].join("");
+
+    const rightCount = b.semPubs.length + b.semPatents.length + b.semComms.length;
+
+    return `<section class="tl-sem-card ${cardCls}" id="tl-sem-${esc(b.sem)}">
+      <div class="tl-sem-head">
+        <div class="tl-sem-title-wrap">
+          <span class="tl-sem-badge">${esc(b.sem)}</span>
+          <span class="tl-sem-range mono">${esc(monthSpan)}</span>
+          ${activeChip}
+        </div>
+        <div class="tl-sem-right">
+          ${b.isPost ? "" : `<div class="tl-sem-prog"><div class="mini-track"><div class="mini-fill" style="width:${b.semPct}%"></div></div><span class="mono muted">${b.semDone}/${b.semTasks.length} (${b.semPct}%)</span></div>`}
+          ${b.isPost ? "" : `<button type="button" class="btn btn-xs" data-tl-kanban="${esc(b.sem)}">Kanban ${esc(b.sem)} →</button>`}
+        </div>
+      </div>
+      <div class="tl-cols">
+        <div class="tl-col">
+          <div class="tl-col-head"><span>Jalons de soutenance &amp; thèse</span><span class="mono">${b.msItems.length}</span></div>
+          <div class="tl-list">${msHtml || '<div class="tl-empty">Aucun jalon majeur planifié sur ce semestre.</div>'}</div>
+        </div>
+        <div class="tl-col">
+          <div class="tl-col-head"><span>Livraison d'articles${showIp ? " &amp; valorisation" : ""}</span><span class="mono">${rightCount}</span></div>
+          <div class="tl-list">${(pubsHtml + ipHtml) || '<div class="tl-empty">Aucun article planifié sur ce semestre.</div>'}</div>
+        </div>
+      </div>
+    </section>`;
+  }).join("");
+
+  roadmap.querySelectorAll("[data-tl-task]").forEach((el) => {
+    el.addEventListener("click", () => openTaskDrawer(el.dataset.tlTask));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") openTaskDrawer(el.dataset.tlTask); });
+  });
+  roadmap.querySelectorAll("[data-tl-pub]").forEach((el) => {
+    el.addEventListener("click", () => openPubModal(el.dataset.tlPub));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") openPubModal(el.dataset.tlPub); });
+  });
+  roadmap.querySelectorAll("[data-tl-nav]").forEach((el) => {
+    el.addEventListener("click", () => activateTab(el.dataset.tlNav));
+  });
+  roadmap.querySelectorAll("[data-tl-kanban]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.kanbanSem = btn.dataset.tlKanban;
+      populateSemSelects();
+      renderKanban();
+      activateTab("kanban");
+    });
+  });
+}
+
 /* ==================== MES TACHES (FOCUS) ==================== */
 function renderFocus() {
   const c = $("focus-list");
@@ -1623,14 +1915,15 @@ function renderDrawerHistory() {
 }
 
 /* ==================== TASK & SUBTASKS DRAWER ==================== */
-function openNewTaskDrawer(defaultCol = "todo") {
+function openNewTaskDrawer(defaultCol = "todo", defaultType = "Tâche") {
   state.isNewTask = true;
   state.activeTaskId = null;
+  state.newTaskType = defaultType;
   populateAxeSelects();
   $("d-id").textContent = "NOUVELLE";
   $("d-alert-badge").className = "badge info";
-  $("d-alert-badge").textContent = "Création";
-  $("drawer-title-heading").textContent = "Nouvelle tâche";
+  $("d-alert-badge").textContent = defaultType === "Jalon" ? "Jalon" : "Création";
+  $("drawer-title-heading").textContent = defaultType === "Jalon" ? "Nouveau jalon" : "Nouvelle tâche";
   $("t-title").value = "";
   $("t-col").value = defaultCol;
   $("t-owner").value = state.scope === "all" ? (state.user?.role || "Doctorante") : state.scope;
@@ -2061,6 +2354,7 @@ const VIEWS = {
   agenda: "Échéances & agenda",
   calendar: "Calendrier",
   gantt: "Gantt — 36 mois de thèse",
+  timeline: "Timeline semestrielle",
   activity: "Historique d'activité",
   kanban: "Tableau Kanban",
   focus: "Mes tâches",
@@ -2188,18 +2482,30 @@ function bindUIEvents() {
     });
   });
   $("btn-sb-collapse").addEventListener("click", () => {
-    const rail = $("sidebar").classList.toggle("rail");
-    $("btn-sb-collapse").textContent = rail ? "»" : "«";
-    try { localStorage.setItem("phd-sidebar-rail", rail ? "1" : "0"); } catch (_e) {}
+    if (window.innerWidth < 1024) {
+      $("sidebar").classList.remove("open");
+      $("sidebar-backdrop").hidden = true;
+      syncSidebarButton();
+      return;
+    }
+    toggleSidebar();
+  });
+  document.querySelector(".sb-brand")?.addEventListener("click", () => {
+    if (window.innerWidth >= 1024 && $("sidebar").classList.contains("rail")) {
+      toggleSidebar();
+    }
   });
   $("btn-sidebar").addEventListener("click", () => {
-    $("sidebar").classList.add("open");
-    $("sidebar-backdrop").hidden = false;
+    const isOpen = $("sidebar").classList.toggle("open");
+    $("sidebar-backdrop").hidden = !isOpen;
+    syncSidebarButton();
   });
   $("sidebar-backdrop").addEventListener("click", () => {
     $("sidebar").classList.remove("open");
     $("sidebar-backdrop").hidden = true;
+    syncSidebarButton();
   });
+  window.addEventListener("resize", syncSidebarButton);
 
   // Command palette (Ctrl+K)
   $("btn-palette").addEventListener("click", openPalette);
@@ -2223,6 +2529,13 @@ function bindUIEvents() {
   });
   const ghd = $("g-hide-done");
   if (ghd) ghd.addEventListener("change", renderGantt);
+
+  // Timeline filters & new milestone
+  ["tl-author", "tl-show-milestones", "tl-show-articles", "tl-show-chapters", "tl-show-ip"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", renderTimeline);
+  });
+  $("btn-new-milestone")?.addEventListener("click", () => openNewTaskDrawer("todo", "Jalon"));
 
   // Archive from the task drawer
   $("btn-archive-task").addEventListener("click", () => {
@@ -2317,7 +2630,7 @@ function bindUIEvents() {
           subtasks: [],
           notes_log: [],
           order: (state.data.tasks || []).length + 1,
-          type: "Tâche",
+          type: state.newTaskType || "Tâche",
           done_date: null,
         }
       : { ...(state.data.tasks || []).find((x) => x.id === state.activeTaskId) };
@@ -2566,6 +2879,11 @@ function bindUIEvents() {
   $("modal-close").addEventListener("click", closeModal);
   $("modal-backdrop").addEventListener("click", closeModal);
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "b") {
+      e.preventDefault();
+      toggleSidebar();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "k") {
       e.preventDefault();
       if (paletteState.open) closePalette();
@@ -2618,11 +2936,41 @@ function persistSidebarGroups() {
   } catch (_e) {}
 }
 
+function syncSidebarButton() {
+  const sb = $("sidebar");
+  const btn = $("btn-sb-collapse");
+  if (!sb || !btn) return;
+  if (window.innerWidth < 1024) {
+    btn.textContent = "✕";
+    btn.setAttribute("aria-label", "Fermer le menu");
+    btn.setAttribute("title", "Fermer le menu");
+    btn.setAttribute("aria-expanded", sb.classList.contains("open") ? "true" : "false");
+  } else {
+    const isRail = sb.classList.contains("rail");
+    btn.textContent = isRail ? "»" : "«";
+    btn.setAttribute("aria-label", isRail ? "Déplier la barre latérale" : "Replier la barre latérale");
+    btn.setAttribute("title", isRail ? "Déplier (Ctrl+B)" : "Replier (Ctrl+B)");
+    btn.setAttribute("aria-expanded", isRail ? "false" : "true");
+  }
+}
+
+function toggleSidebar() {
+  const sb = $("sidebar");
+  if (!sb) return;
+  if (window.innerWidth < 1024) {
+    const isOpen = sb.classList.toggle("open");
+    $("sidebar-backdrop").hidden = !isOpen;
+  } else {
+    const rail = sb.classList.toggle("rail");
+    try { localStorage.setItem("phd-sidebar-rail", rail ? "1" : "0"); } catch (_e) {}
+  }
+  syncSidebarButton();
+}
+
 function restoreSidebarPrefs() {
   try {
     if (localStorage.getItem("phd-sidebar-rail") === "1") {
       $("sidebar").classList.add("rail");
-      $("btn-sb-collapse").textContent = "»";
     }
     const collapsed = JSON.parse(localStorage.getItem("phd-sidebar-groups") || "[]");
     (collapsed || []).forEach((g) => {
@@ -2634,6 +2982,7 @@ function restoreSidebarPrefs() {
       }
     });
   } catch (_e) {}
+  syncSidebarButton();
 }
 
 /* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
@@ -2788,8 +3137,8 @@ function startDemoMode(params) {
   state.mode = "demo";
   state.store = createDemoStore(storeCallbacks);
   state.store.init().then(() => {
-    const reqTab = params?.get?.("tab");
-    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip", "agenda", "focus", "archive", "activity", "calendar", "gantt"].includes(reqTab)) {
+    const reqTab = params?.get?.("tab") || params?.get?.("view");
+    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip", "agenda", "focus", "archive", "activity", "calendar", "gantt", "timeline"].includes(reqTab)) {
       activateTab(reqTab);
     }
     const reqTask = params?.get?.("openTask");
