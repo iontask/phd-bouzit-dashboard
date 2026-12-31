@@ -1549,3 +1549,235 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
 @media (min-width: 1024px) {
   #sidebar-backdrop { display: none !important; }
 }
+
+/* ==================== VUE CALENDRIER ==================== */
+.cal-nav { display: flex; gap: 5px; align-items: center; }
+.cal-nav .btn-icon { padding: 5px 9px; font-size: 15px; line-height: 1; }
+.cal-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 2px 0 8px;
+}
+.cal-dow div {
+  font-size: 10.3px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-soft);
+  text-align: center;
+}
+.cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-cell {
+  min-height: 88px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px 5px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: hidden;
+}
+.cal-cell.muted-cell { background: transparent; border-style: dashed; opacity: 0.45; }
+.cal-cell.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cal-daynum {
+  font-family: var(--mono);
+  font-size: 10.3px;
+  color: var(--text-soft);
+  align-self: flex-end;
+  line-height: 1.4;
+}
+.cal-cell.today .cal-daynum {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-weight: 700;
+}
+.cal-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  font-family: inherit;
+  font-size: 10px;
+  border: none;
+  border-radius: 4px;
+  padding: 2px 5px;
+  cursor: pointer;
+  text-align: left;
+  background: var(--surface-2);
+  color: var(--text);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.cal-chip-id { font-family: var(--mono); font-weight: 700; flex-shrink: 0; font-size: 9.3px; }
+.cal-chip-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-chip.task { background: var(--accent-bg); color: var(--accent); }
+.cal-chip.danger { background: var(--danger-bg); color: var(--danger); }
+.cal-chip.warn { background: var(--warn-bg); color: var(--warn); }
+.cal-chip.done { background: var(--ok-bg); color: var(--ok); }
+.cal-chip.meeting { background: rgba(139, 92, 246, 0.16); color: #a78bfa; }
+.cal-chip.pub { background: rgba(59, 130, 246, 0.14); color: #3b82f6; }
+.cal-chip.comm { background: rgba(20, 184, 166, 0.16); color: #14b8a6; }
+.cal-more { font-size: 9.3px; color: var(--text-soft); }
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 10.6px;
+  color: var(--text-soft);
+  margin-bottom: 10px;
+}
+.cal-legend i, .gantt-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+@media (max-width: 700px) {
+  .cal-cell { min-height: 54px; padding: 3px; }
+  .cal-chip-label { display: none; }
+  .cal-chip { padding: 2px 4px; }
+  .cal-chip-id { font-size: 8.3px; }
+  .cal-more { display: none; }
+}
+
+/* ==================== VUE GANTT (36 MOIS) ==================== */
+.gantt-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.gantt { min-width: 880px; --g-label-w: 232px; }
+.gantt-head {
+  display: grid;
+  grid-template-columns: var(--g-label-w) 1fr;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+.g-label {
+  padding: 4px 8px;
+  font-size: 11.3px;
+  color: var(--text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.g-label .g-id { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--text-soft); flex-shrink: 0; }
+.g-label-head { font-weight: 700; color: var(--text); font-size: 11px; }
+.g-lanehead { border-left: 1px solid var(--border); }
+.g-sems { display: flex; height: 20px; }
+.g-sem {
+  font-size: 9.3px;
+  font-weight: 800;
+  color: var(--text-soft);
+  border-left: 1px solid var(--border);
+  padding-left: 5px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.g-months { display: flex; height: 20px; border-top: 1px solid var(--border); }
+.g-month {
+  flex-shrink: 0;
+  font-size: 8.6px;
+  color: var(--text-soft);
+  border-left: 1px solid var(--border);
+  line-height: 20px;
+  padding-left: 3px;
+  overflow: hidden;
+}
+.gantt-body { position: relative; }
+.g-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--g-label-w);
+  right: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  background-size: calc(100% / 36) 100%;
+}
+.g-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--surface-2);
+  opacity: 0.45;
+  border-left: 1px solid var(--border);
+}
+.g-band.odd { background: transparent; }
+.g-band span {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--text-soft);
+  opacity: 0.9;
+}
+.g-todayline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--danger);
+  opacity: 0.9;
+  z-index: 3;
+}
+.g-todayline::after {
+  content: "Aujourd'hui";
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 8.6px;
+  font-weight: 700;
+  color: var(--danger);
+  white-space: nowrap;
+  opacity: 0.95;
+}
+.gantt-row {
+  display: grid;
+  grid-template-columns: var(--g-label-w) 1fr;
+  border-top: 1px dashed var(--border);
+  position: relative;
+  z-index: 1;
+  cursor: pointer;
+}
+.gantt-row:hover { background: var(--surface-2); }
+.g-lane { position: relative; height: 26px; border-left: 1px solid var(--border); }
+.g-bar {
+  position: absolute;
+  top: 6px;
+  height: 14px;
+  border-radius: 4px;
+  min-width: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.g-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 255, 255, 0.4); }
+.g-todo { background: #94a3b8; }
+.g-doing { background: var(--accent); }
+.g-review { background: #8b5cf6; }
+.g-blocked { background: var(--danger); }
+.g-done { background: var(--ok); opacity: 0.75; }
+.gantt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 10.6px;
+  color: var(--text-soft);
+  margin-top: 10px;
+}
+@media (max-width: 700px) {
+  .gantt { --g-label-w: 140px; min-width: 760px; }
+  .g-label { font-size: 10.2px; }
+  .g-todayline::after { display: none; }
+}

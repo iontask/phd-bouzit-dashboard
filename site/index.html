@@ -116,6 +116,14 @@
               <span class="nav-label">Échéances</span>
               <span class="nav-badge" id="nv-agenda" hidden>0</span>
             </button>
+            <button class="nav-item" data-view="calendar" type="button" title="Calendrier">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+              <span class="nav-label">Calendrier</span>
+            </button>
+            <button class="nav-item" data-view="gantt" type="button" title="Gantt — 36 mois de thèse">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="15" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="10" y2="18"/></svg>
+              <span class="nav-label">Gantt</span>
+            </button>
             <button class="nav-item" data-view="activity" type="button" title="Historique d'activité">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               <span class="nav-label">Historique</span>
@@ -445,6 +453,73 @@
       <!-- 3b. AGENDA / ECHEANCES -->
       <section class="tab-panel" id="panel-agenda" role="tabpanel">
         <div id="agenda-container"></div>
+      </section>
+
+      <!-- 3b2. CALENDRIER -->
+      <section class="tab-panel" id="panel-calendar" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 id="cal-title">Calendrier</h2>
+              <span class="muted" id="cal-sub">—</span>
+            </div>
+            <div class="cal-nav">
+              <button id="cal-prev" class="btn btn-icon" type="button" aria-label="Mois précédent" title="Mois précédent">‹</button>
+              <button id="cal-today" class="btn btn-xs" type="button">Aujourd'hui</button>
+              <button id="cal-next" class="btn btn-icon" type="button" aria-label="Mois suivant" title="Mois suivant">›</button>
+            </div>
+          </div>
+          <div class="cal-legend">
+            <span><i style="background:var(--accent)"></i>Tâche à échéance</span>
+            <span><i style="background:var(--danger)"></i>Retard / bloquée</span>
+            <span><i style="background:var(--warn)"></i>Imminente</span>
+            <span><i style="background:var(--ok)"></i>Terminée / publiée</span>
+            <span><i style="background:#8b5cf6"></i>Réunion</span>
+            <span><i style="background:#3b82f6"></i>Publication</span>
+            <span><i style="background:#14b8a6"></i>Communication</span>
+          </div>
+          <div id="cal-grid"></div>
+        </div>
+      </section>
+
+      <!-- 3b3. GANTT 36 MOIS -->
+      <section class="tab-panel" id="panel-gantt" role="tabpanel">
+        <div class="card">
+          <div class="card-head">
+            <h2>Gantt — 36 mois de thèse</h2>
+            <span class="muted mono" id="gantt-range">—</span>
+          </div>
+          <div class="filter-bar">
+            <select id="g-axe" class="input" aria-label="Filtrer par axe"><option value="">Tous axes</option></select>
+            <select id="g-owner" class="input" aria-label="Filtrer par responsable">
+              <option value="">Tous responsables</option>
+              <option value="Doctorante">Doctorante</option>
+              <option value="Encadrant">Encadrant</option>
+              <option value="Partenaire">Partenaire</option>
+            </select>
+            <select id="g-sem" class="input" aria-label="Filtrer par semestre">
+              <option value="">Tous semestres</option>
+              <option value="S1">S1</option>
+              <option value="S2">S2</option>
+              <option value="S3">S3</option>
+              <option value="S4">S4</option>
+              <option value="S5">S5</option>
+              <option value="S6">S6</option>
+              <option value="Post-thèse">Post-thèse</option>
+            </select>
+            <label class="inline-check"><input id="g-hide-done" type="checkbox" /><span>Masquer les tâches terminées</span></label>
+          </div>
+          <div id="gantt-wrap" class="gantt-wrap"></div>
+          <div class="gantt-legend">
+            <span><i class="g-todo"></i>À faire</span>
+            <span><i class="g-doing"></i>En cours</span>
+            <span><i class="g-review"></i>En revue</span>
+            <span><i class="g-blocked"></i>Bloqué</span>
+            <span><i class="g-done"></i>Terminé</span>
+            <span><i style="background:var(--danger);width:2px;border-radius:0"></i>Aujourd'hui</span>
+            <span><i style="background:linear-gradient(to right, transparent 40%, rgba(255,255,255,.5) 40%)"></i>Remplissage = avancement</span>
+          </div>
+        </div>
       </section>
 
       <!-- 3c. MES TACHES (FOCUS) -->

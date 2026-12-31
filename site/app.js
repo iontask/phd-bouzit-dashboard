@@ -49,6 +49,7 @@ const state = {
   scope: "all",
   tab: "kanban",
   kanbanSem: "S1",
+  calMonth: null,
   riskCell: null,
   activeTaskId: null,
   isNewTask: false,
@@ -284,7 +285,7 @@ function showWorkspace() {
 function populateAxeSelects() {
   const axes = state.data?.meta?.axes_labels || {};
   const codes = Object.keys(axes);
-  ["k-axe", "f-axe"].forEach((id) => {
+  ["k-axe", "f-axe", "g-axe"].forEach((id) => {
     const sel = $(id);
     const prev = sel.value;
     sel.innerHTML = '<option value="">Tous axes</option>' +
@@ -1145,6 +1146,8 @@ function renderAll() {
   renderNotifBadgeAndFeed();
   renderNavBadges();
   renderAgenda();
+  renderCalendar();
+  renderGantt();
   renderFocus();
   renderArchive();
   renderActivityView();
@@ -1243,6 +1246,220 @@ function renderAgenda() {
 
 function bindOpenTaskRows(container) {
   container.querySelectorAll("[data-open-task]").forEach((el) => {
+    el.addEventListener("click", () => openTaskDrawer(el.dataset.openTask));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") openTaskDrawer(el.dataset.openTask); });
+  });
+}
+
+/* ==================== CALENDRIER ==================== */
+const FR_MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const FR_MONTHS_SHORT = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"];
+
+function shiftMonth(ym, delta) {
+  const parts = String(ym || "").split("-").map(Number);
+  if (parts.length !== 2 || parts.some(Number.isNaN)) return todayIso().slice(0, 7);
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1 + delta, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+function thesisMonthInfo(iso) {
+  const m = state.data?.meta;
+  if (!m?.start_date || !iso) return null;
+  const startMs = parseIsoDate(m.start_date);
+  const curMs = parseIsoDate(iso);
+  if (startMs == null || curMs == null) return null;
+  const sd = new Date(startMs);
+  const cd = new Date(curMs);
+  const months = (cd.getUTCFullYear() - sd.getUTCFullYear()) * 12 + (cd.getUTCMonth() - sd.getUTCMonth()) + 1;
+  const dur = Number(m.duration_months || 36);
+  if (months < 1 || months > dur) return null;
+  return { month: months, semester: `S${Math.min(6, Math.ceil(months / 6))}` };
+}
+
+function collectCalendarEvents() {
+  const events = [];
+  activeTasks().forEach((t) => {
+    const d = taskEffectiveDate(t);
+    if (!d) return;
+    const al = taskAlert(t);
+    const col = t.kanban_col || "todo";
+    const kind = col === "done" ? "done" : (al === "BLOQUÉ" || al === "EN RETARD") ? "danger" : al === "Imminent" ? "warn" : "task";
+    events.push({ type: "task", date: d, id: t.id, title: t.title, kind, owner: t.owner });
+  });
+  (state.data?.meetings || []).forEach((mt) => {
+    if (!mt.date) return;
+    events.push({ type: "meeting", date: mt.date, id: mt.id, title: mt.topic || mt.type || "Réunion", kind: "meeting", owner: mt.owner });
+  });
+  (state.data?.communications || []).forEach((cm) => {
+    const d = cm.event_date || cm.cfp_date || cm.indicative_date;
+    if (!d) return;
+    events.push({ type: "comm", date: d, id: cm.id, title: cm.title, kind: "comm", owner: cm.first_author });
+  });
+  (state.data?.publications || []).forEach((p) => {
+    const d = p.real_date || p.planned_date;
+    if (!d) return;
+    const kind = ["Publié", "Accepté"].includes(p.status) ? "done" : "pub";
+    events.push({ type: "pub", date: d, id: p.id, title: p.title, kind, owner: p.first_author });
+  });
+  return events;
+}
+
+function renderCalendar() {
+  const grid = $("cal-grid");
+  if (!grid) return;
+  if (!state.calMonth) state.calMonth = todayIso().slice(0, 7);
+  const parts = state.calMonth.split("-").map(Number);
+  const y = parts[0], m = parts[1];
+  const titleEl = $("cal-title");
+  if (titleEl) titleEl.textContent = `${FR_MONTHS[m - 1].charAt(0).toUpperCase() + FR_MONTHS[m - 1].slice(1)} ${y}`;
+  const subEl = $("cal-sub");
+  const info = thesisMonthInfo(`${state.calMonth}-01`);
+  if (subEl) subEl.textContent = info ? `${info.semester} · Mois ${info.month} / ${state.data?.meta?.duration_months || 36} de la thèse` : "Hors période de la thèse";
+
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const startOffset = (first.getUTCDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+  const byDay = {};
+  collectCalendarEvents().forEach((ev) => {
+    (byDay[ev.date] = byDay[ev.date] || []).push(ev);
+  });
+
+  const today = todayIso();
+  let html = '<div class="cal-dow">' + ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((d) => `<div>${d}</div>`).join("") + "</div>";
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) cells.push('<div class="cal-cell muted-cell"></div>');
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${state.calMonth}-${String(d).padStart(2, "0")}`;
+    const evs = byDay[iso] || [];
+    const isToday = iso === today;
+    const chips = evs.slice(0, 3).map((ev) =>
+      `<button class="cal-chip ${esc(ev.kind)}" type="button" data-ev-type="${esc(ev.type)}" data-ev-id="${esc(ev.id)}" title="${esc(ev.id)} — ${esc(ev.title)}">
+        <span class="cal-chip-id">${esc(ev.id)}</span>
+        <span class="cal-chip-label">${esc(ev.title.length > 24 ? ev.title.slice(0, 23) + "…" : ev.title)}</span>
+      </button>`).join("");
+    const more = evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} autres</span>` : "";
+    cells.push(`<div class="cal-cell${isToday ? " today" : ""}"><span class="cal-daynum">${d}</span>${chips}${more}</div>`);
+  }
+  const trail = (7 - ((startOffset + daysInMonth) % 7)) % 7;
+  for (let i = 0; i < trail; i++) cells.push('<div class="cal-cell muted-cell"></div>');
+  html += `<div class="cal-days">${cells.join("")}</div>`;
+  grid.innerHTML = html;
+
+  grid.querySelectorAll(".cal-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (chip.dataset.evType === "task") openTaskDrawer(chip.dataset.evId);
+      else if (chip.dataset.evType === "meeting") activateTab("ip");
+      else activateTab("publications");
+    });
+  });
+}
+
+/* ==================== GANTT (36 MOIS) ==================== */
+function renderGantt() {
+  const wrap = $("gantt-wrap");
+  if (!wrap) return;
+  const meta = state.data?.meta;
+  if (!meta?.start_date) { wrap.innerHTML = '<div class="empty-state">Date de début de thèse non renseignée.</div>'; return; }
+  const dur = Number(meta.duration_months || 36);
+  const start = meta.start_date;
+  const endMonth = addMonthsIso(start, dur); // borne exclusive
+  const totalMs = Math.max(1, parseIsoDate(endMonth) - parseIsoDate(start));
+  const pctOf = (iso) => {
+    if (!iso) return null;
+    return Math.min(100, Math.max(0, ((parseIsoDate(iso) - parseIsoDate(start)) / totalMs) * 100));
+  };
+
+  const axe = ($("g-axe")?.value || "");
+  const owner = ($("g-owner")?.value || "");
+  const sem = ($("g-sem")?.value || "");
+  const hideDone = !!$("g-hide-done")?.checked;
+
+  let rows = activeTasks();
+  if (axe) rows = rows.filter((t) => t.axe === axe);
+  if (owner) rows = rows.filter((t) => t.owner === owner);
+  if (sem) rows = rows.filter((t) => (t.semester || "") === sem);
+  if (hideDone) rows = rows.filter((t) => (t.kanban_col || "todo") !== "done");
+  rows = rows.slice().sort((a, b) =>
+    String(taskEffectiveDate(a) || "9999").localeCompare(String(taskEffectiveDate(b) || "9999")) ||
+    (a.order || 999) - (b.order || 999));
+
+  const rangeEl = $("gantt-range");
+  if (rangeEl) {
+    const s = addMonthsIso(start, 0), e = addMonthsIso(start, dur - 1);
+    rangeEl.textContent = `${FR_MONTHS_SHORT[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)} → ${FR_MONTHS_SHORT[Number(e.slice(5, 7)) - 1]} ${e.slice(0, 4)} · ${dur} mois · ${rows.length} tâches`;
+  }
+
+  // Header : semestres + 36 mois
+  const semsCount = Math.ceil(dur / 6);
+  let semsHtml = "";
+  for (let s = 0; s < semsCount; s++) semsHtml += `<div class="g-sem" style="flex:0 0 ${(Math.min(6, dur - s * 6) / dur) * 100}%">S${s + 1}</div>`;
+  let monthsHtml = "";
+  for (let i = 0; i < dur; i++) {
+    const d = addMonthsIso(start, i);
+    const mi = Number(d.slice(5, 7)) - 1;
+    monthsHtml += `<div class="g-month" title="${FR_MONTHS[mi]} ${d.slice(0, 4)} — Mois ${i + 1}">${FR_MONTHS_SHORT[mi]}</div>`;
+  }
+
+  // Bandes de semestres (overlay) + ligne aujourd'hui
+  let bandsHtml = "";
+  for (let s = 0; s < semsCount; s++) {
+    const left = (s * 6 / dur) * 100;
+    const width = (Math.min(6, dur - s * 6) / dur) * 100;
+    bandsHtml += `<div class="g-band${s % 2 ? " odd" : ""}" style="left:${left}%;width:${width}%"></div>`;
+  }
+  const todayPct = pctOf(todayIso());
+  const todayLine = todayPct != null && todayPct >= 0 && todayPct <= 100
+    ? `<div class="g-todayline" style="left:${todayPct}%"></div>` : "";
+
+  const colClass = { todo: "g-todo", doing: "g-doing", review: "g-review", blocked: "g-blocked", done: "g-done" };
+
+  const lanes = rows.map((t) => {
+    const eff = taskEffectiveDate(t);
+    const col = t.kanban_col || "todo";
+    const cls = colClass[col] || "g-todo";
+    const prog = Math.max(0, Math.min(100, Number(t.progress_pct || 0)));
+    let bar = "";
+    if (eff) {
+      const planned = t.planned_date;
+      let l, w;
+      if (planned && planned !== eff) {
+        const a = pctOf(planned), b = pctOf(eff);
+        l = Math.min(a, b);
+        w = Math.max(1.2, Math.abs(b - a));
+      } else {
+        // créneau par défaut : le mois se terminant à l'échéance
+        w = Math.max(1.2, 100 / dur);
+        l = Math.max(0, pctOf(eff) - w);
+      }
+      const outOfRange = !thesisMonthInfo(eff);
+      const tip = `${t.id} — ${t.title}\nPlanifié : ${fmtDate(t.planned_date) || "—"}${t.revised_date && t.revised_date !== t.planned_date ? `\nRévisé : ${fmtDate(t.revised_date)}` : ""}\nStatut : ${(KANBAN_COLS.find((k) => k.key === col) || {}).label || ""} · Avancement ${prog}%${outOfRange ? "\n(hors période de thèse)" : ""}`;
+      bar = `<div class="g-bar ${cls}" style="left:${l}%;width:${w}%" title="${esc(tip)}">
+        ${prog > 0 ? `<div class="g-bar-fill" style="width:${prog}%"></div>` : ""}
+      </div>`;
+    }
+    return `<div class="gantt-row" data-open-task="${esc(t.id)}" role="button" tabindex="0">
+      <div class="g-label" title="${esc(t.title)}"><span class="g-id">${esc(t.id)}</span> ${esc(t.title)}</div>
+      <div class="g-lane">${bar}</div>
+    </div>`;
+  }).join("");
+
+  wrap.innerHTML = `
+    <div class="gantt">
+      <div class="gantt-head">
+        <div class="g-label g-label-head">Tâche (${rows.length})</div>
+        <div class="g-lanehead">
+          <div class="g-sems">${semsHtml}</div>
+          <div class="g-months">${monthsHtml}</div>
+        </div>
+      </div>
+      <div class="gantt-body">
+        <div class="g-overlay">${bandsHtml}${todayLine}</div>
+        ${lanes || '<div class="empty-state">Aucune tâche pour ces filtres.</div>'}
+      </div>
+    </div>`;
+
+  wrap.querySelectorAll(".gantt-row[data-open-task]").forEach((el) => {
     el.addEventListener("click", () => openTaskDrawer(el.dataset.openTask));
     el.addEventListener("keydown", (e) => { if (e.key === "Enter") openTaskDrawer(el.dataset.openTask); });
   });
@@ -1842,6 +2059,8 @@ function closeNotifDrawer() {
 const VIEWS = {
   overview: "Vue d'ensemble",
   agenda: "Échéances & agenda",
+  calendar: "Calendrier",
+  gantt: "Gantt — 36 mois de thèse",
   activity: "Historique d'activité",
   kanban: "Tableau Kanban",
   focus: "Mes tâches",
@@ -1991,6 +2210,19 @@ function bindUIEvents() {
     filterPalette($("palette-input").value);
     renderPalette();
   });
+
+  // Calendar navigation
+  $("cal-prev").addEventListener("click", () => { state.calMonth = shiftMonth(state.calMonth, -1); renderCalendar(); });
+  $("cal-next").addEventListener("click", () => { state.calMonth = shiftMonth(state.calMonth, 1); renderCalendar(); });
+  $("cal-today").addEventListener("click", () => { state.calMonth = todayIso().slice(0, 7); renderCalendar(); });
+
+  // Gantt filters
+  ["g-axe", "g-owner", "g-sem"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", renderGantt);
+  });
+  const ghd = $("g-hide-done");
+  if (ghd) ghd.addEventListener("change", renderGantt);
 
   // Archive from the task drawer
   $("btn-archive-task").addEventListener("click", () => {
@@ -2557,7 +2789,7 @@ function startDemoMode(params) {
   state.store = createDemoStore(storeCallbacks);
   state.store.init().then(() => {
     const reqTab = params?.get?.("tab");
-    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip", "agenda", "focus", "archive", "activity"].includes(reqTab)) {
+    if (reqTab && ["kanban", "pointage", "overview", "deliverables", "publications", "ip", "agenda", "focus", "archive", "activity", "calendar", "gantt"].includes(reqTab)) {
       activateTab(reqTab);
     }
     const reqTask = params?.get?.("openTask");
